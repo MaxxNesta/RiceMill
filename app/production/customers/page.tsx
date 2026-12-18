@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth";
 import { customerPaddy, millMasters } from "@/lib/paddy";
@@ -16,6 +17,7 @@ export default async function CustomerPaddyPage() {
         <div>
           <h1>{t("cust.title")} <Hint text={t("cust.lead")} /></h1>
         </div>
+        <div className="ml-acts"><Link href="/production/intake?for=customer" className="ml-btn">{t("cust.newIntake")}</Link></div>
       </header>
       <CustomerBoard customers={customers}
         bagKg={{ headA: bag("headA"), headB: bag("headB"), brokenA: bag("brokenA"), brokenB: bag("brokenB"), bran: bag("bran") }} />

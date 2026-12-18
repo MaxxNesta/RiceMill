@@ -8,8 +8,9 @@ import { Hint, MillPage } from "@/components/production-bits";
 import { OutputForm } from "@/components/stage-forms";
 
 /** Milling output closes a planned batch: the mill's own run posts paddy out and rice in at cost; a customer's posts the milling fee. */
-export default async function Output() {
+export default async function Output({ searchParams }: { searchParams: Promise<{ batch?: string }> }) {
   const user = await requireUser();
+  const { batch } = await searchParams;
   const my = (await getLocale()) === "my";
   const [t, toll, m, open] = await Promise.all([
     getTranslations("mill"), tollRule(user.companyId), millMasters(user.companyId, my), openMilling(user.companyId, my),
@@ -23,7 +24,7 @@ export default async function Output() {
       </header>
       <OutputForm open={open} varieties={m.varieties}
         bagKg={{ headA: bag("headA"), headB: bag("headB"), brokenA: bag("brokenA"), brokenB: bag("brokenB"), bran: bag("bran"), husk: bag("husk") }}
-        toll={toll} />
+        toll={toll} batchNo={batch} />
     </MillPage>
   );
 }

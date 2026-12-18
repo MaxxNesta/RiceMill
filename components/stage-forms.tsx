@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowUpRight, X } from "lucide-react";
 import { Card, Hint, Num } from "@/components/production-bits";
+import { notify } from "@/components/toast";
 import { deduct, roundMoney, type PaddyRule } from "@/lib/paddy-rules";
 import { tollFee, type Keepable, type Settle, type TollRule } from "@/lib/toll-rules";
 import {
@@ -76,11 +78,11 @@ export function PaddyQty({ label, kg, onKg, kgPerTin, max }: {
 
 /* ------------------------------------------------------------ PUR / CUS -- */
 
-export function IntakeForm({ suppliers, customers, varieties, rule }: {
-  suppliers: Party[]; customers: Party[]; varieties: PaddyVariety[]; rule: PaddyRule;
+export function IntakeForm({ suppliers, customers, varieties, rule, owner: start = "OWN" }: {
+  suppliers: Party[]; customers: Party[]; varieties: PaddyVariety[]; rule: PaddyRule; owner?: "OWN" | "CUSTOMER";
 }) {
   const t = useTranslations("mill");
-  const [owner, setOwner] = useState<"OWN" | "CUSTOMER">("OWN");
+  const [owner, setOwner] = useState<"OWN" | "CUSTOMER">(start);
   const [supplierId, setSupplierId] = useState(suppliers[0]?.id ?? "");
   const [customerId, setCustomerId] = useState("");
   const [varietyId, setVarietyId] = useState(varieties[0]?.id ?? "");
@@ -166,26 +168,32 @@ export function IntakeForm({ suppliers, customers, varieties, rule }: {
       </form>
 
       <aside className="ml-plan-side ml-one">
-        <Card title={t("form.auto")}>
-          <div className="ml-est">
-            <div className="big"><span>{t("in.net")}</span><b><Num v={net} unit={t("unit.kg")} /></b>
+        {/* The answer first, then how it was worked out, then the fine print; what it posts set apart below. */}
+        <section className="card ml-sum" aria-label={t("form.auto")}>
+          <header className="ml-sum-head">
+            <span>{own ? t("in.owed") : t("in.net")}</span>
+            <b className="ml-sum-total"><Num v={own ? owed : net} unit={own ? t("unit.mmk") : t("unit.kg")} /></b>
+            <small>{own ? t("in.perKg", { mmk: nf(net ? owed / net : 0) }) : t("in.asTins", { n: (net / perTin).toFixed(1) })}</small>
+          </header>
+          <dl className="ml-sum-lines">
+            <div><dt>{t("in.net")}</dt><dd>{nf(net)} {t("unit.kg")}</dd>
               <small>{t("in.asTins", { n: (net / perTin).toFixed(1) })}</small></div>
-            <div><span>{t("in.deduct")} <Hint text={t("in.deductHint")} /></span><b className="warn"><Num v={wet + dirt} unit={t("unit.kg")} /></b>
-              <small>{t("in.deductSplit", { wet: nf(wet), dirt: nf(dirt) })}</small>
-              {priceCut > 0 && <small>{t("set.priceCut", { pct: priceCut })}</small>}
-              {over && <small className="ml-err">{t("set.over")}</small>}
-              <small><Link href="/production/settings" className="ml-rule-link">{t("in.byRule", { method: t(`set.m.${rule.method}`) })}</Link></small></div>
-            {own ? <>
-              <div><span>{t("in.payable")}</span><b><Num v={payable} unit={t("unit.kg")} /></b></div>
-              <div><span>{t("in.owed")}</span><b><Num v={owed} unit={t("unit.mmk")} /></b>
-                <small>{t("in.perKg", { mmk: nf(net ? owed / net : 0) })}</small>
-                {transport + unloading > 0 && <small>{t("in.plusCosts", { v: nf(transport + unloading) })}</small>}</div>
-            </> : <div><span>{t("in.payable")}</span><small>{t("in.tollNote")}</small></div>}
+            <div className="minus"><dt>{t("in.deduct")} <Hint text={t("in.deductHint")} /></dt><dd>− {nf(wet + dirt)} {t("unit.kg")}</dd>
+              <small>{t("in.deductSplit", { wet: nf(wet), dirt: nf(dirt) })}</small></div>
+            <div className="total"><dt>{t("in.payable")}</dt><dd>{nf(payable)} {t("unit.kg")}</dd></div>
+          </dl>
+          <div className="ml-sum-notes">
+            {own && transport + unloading > 0 && <small>{t("in.plusCosts", { v: nf(transport + unloading) })}</small>}
+            {!own && <small>{t("in.tollNote")}</small>}
+            {priceCut > 0 && <small>{t("set.priceCut", { pct: priceCut })}</small>}
+            {over && <small className="ml-err">{t("set.over")}</small>}
+            <small><Link href="/production/settings" className="ml-rule-link">{t("in.byRule", { method: t(`set.m.${rule.method}`) })}</Link></small>
           </div>
-        </Card>
-        <Card title={t("form.posts")}>
+        </section>
+        <section className="ml-posts">
+          <h2>{t("form.posts")}</h2>
           <PostResult post={post} what={own ? t("in.posts", { kg: nf(net), mmk: nf(owed) }) : t("in.postsCust")} />
-        </Card>
+        </section>
       </aside>
     </div>
   );
@@ -246,6 +254,8 @@ export function DryingForm({ sources, floor, dryers, now }: { sources: Source[];
   const pick = (p: Pick) => { setKey(p.key); setKg(null); };
   const amount = cur ? Math.min(kg ?? cur.maxKg, cur.maxKg) : 0;
   const ready = !!cur && amount > 0 && !!dryer && !!start;
+  // Water leaves, dry matter stays: what the load should weigh once dried to the usual moisture.
+  const dryOut = moisture > DRY_TO ? amount * (100 - moisture) / (100 - DRY_TO) : amount;
   const submit = () => post.run(() => startDrying({ key: post.key, source: sourceOf(cur!, amount) as BatchSource, dryer, moistureIn: moisture, startedAt: start }));
 
   return (
@@ -267,6 +277,18 @@ export function DryingForm({ sources, floor, dryers, now }: { sources: Source[];
       </form>
 
       <aside className="ml-plan-side ml-one">
+        {cur && <section className="card ml-sum" aria-label={t("form.auto")}>
+          <header className="ml-sum-head">
+            <span>{t("sum.expect")} <Hint text={t("sum.expectNote")} /></span>
+            <b className="ml-sum-total"><Num v={dryOut} unit={t("unit.kg")} /></b>
+            <small>{t("sum.expectSub", { m: DRY_TO })}</small>
+          </header>
+          <dl className="ml-sum-lines">
+            <div><dt>{t("dr.amount")}</dt><dd>{nf(amount)} {t("unit.kg")}</dd><small>{t("sum.at", { m: moisture })}</small></div>
+            <div className="minus"><dt>{t("sum.water")}</dt><dd>− {nf(amount - dryOut)} {t("unit.kg")}</dd></div>
+            <div className="total"><dt>{t("sum.expect")}</dt><dd>{nf(dryOut)} {t("unit.kg")}</dd></div>
+          </dl>
+        </section>}
         <Card title={t("dr.onFloor")}>
           {floor.length === 0 ? <p className="ml-quiet">{t("dr.none")}</p> : (
             <ul className="ml-floor">{floor.map((d) => <DryerRow key={d.id} d={d} now={now} />)}</ul>
@@ -320,12 +342,25 @@ function DryerRow({ d, now }: { d: DryingRow; now: string }) {
 }
 
 /** Cancels a batch that is not milled yet: its paddy is free again. Asks first. */
+/** Cancel a planned milling batch from its own page: its paddy is free again. */
+export function CancelBatchButton({ id }: { id: string }) {
+  const t = useTranslations("mill");
+  const router = useRouter();
+  const post = usePost();
+  return (
+    <button type="button" className="ml-quiet-act danger" disabled={post.pending}
+      onClick={() => { if (confirm(t("act.cancelAsk"))) post.run(async () => { const r = await cancelMillBatch({ kind: "milling", id }); if ("ok" in r) router.refresh(); return r; }, (no) => t("act.cancelled", { no })); }}>
+      {post.pending ? t("act.posting") : t("next.cancel")}
+    </button>
+  );
+}
+
 function CancelBatch({ kind, id }: { kind: "drying" | "milling"; id: string }) {
   const t = useTranslations("mill");
   const post = usePost();
   return (
     <button type="button" className="ml-x" title={t("act.cancel")} aria-label={t("act.cancel")} disabled={post.pending}
-      onClick={() => { if (confirm(t("act.cancelAsk"))) post.run(() => cancelMillBatch({ kind, id })); }}>
+      onClick={() => { if (confirm(t("act.cancelAsk"))) post.run(() => cancelMillBatch({ kind, id }), (no) => t("act.cancelled", { no })); }}>
       <X size={14} aria-hidden="true" />
     </button>
   );
@@ -377,14 +412,19 @@ export function MillingForm({ sources, dried, open, recovery, bagKg, now }: {
       </form>
 
       <aside className="ml-plan-side ml-one">
-        <Card title={t("form.auto")} hint={t("plan.estHint", { pct: recovery })}>
-          <div className="ml-est">
-            <div><span>{t("plan.input")}</span><b><Num v={dryKg} unit={t("unit.kg")} /></b>
-              <small>{cur ? (cur.own ? t("ownPaddy") : cur.sub.split(":")[0]) : ""}</small></div>
-            <div className="big"><span>{t("plan.estRice")}</span><b><Num v={rice} unit={t("unit.kg")} /></b>
-              <small>{t("plan.riceSub", { bags: nf(rice / bagKg), pct: recovery })}</small></div>
-          </div>
-        </Card>
+        <section className="card ml-sum" aria-label={t("form.auto")}>
+          <header className="ml-sum-head">
+            <span>{t("plan.estRice")} <Hint text={t("plan.estHint", { pct: recovery })} /></span>
+            <b className="ml-sum-total"><Num v={rice} unit={t("unit.kg")} /></b>
+            <small>{t("plan.riceSub", { bags: nf(rice / bagKg), kg: bagKg, pct: recovery })}</small>
+          </header>
+          <dl className="ml-sum-lines">
+            <div><dt>{t("plan.input")}</dt><dd>{nf(dryKg)} {t("unit.kg")}</dd>
+              {cur && <small>{cur.own ? t("ownPaddy") : cur.sub.split(":")[0]}</small>}</div>
+            <div className="minus"><dt>{t("sum.byProducts")}</dt><dd>− {nf(dryKg - rice)} {t("unit.kg")}</dd></div>
+            <div className="total"><dt>{t("plan.estRice")}</dt><dd>{nf(rice)} {t("unit.kg")}</dd></div>
+          </dl>
+        </section>
         <Card title={queue.length ? t("plan.queue", { line: t("lineName", { n: line }) }) : t("plan.queueEmpty", { line: t("lineName", { n: line }) })}>
           {queue.length > 0 && (
             <ul className="ml-cd-batches">
@@ -405,11 +445,13 @@ export function MillingForm({ sources, dried, open, recovery, bagKg, now }: {
 const PRODUCTS = ["headA", "headB", "brokenA", "brokenB", "bran", "husk"] as const;
 type Product = (typeof PRODUCTS)[number];
 
-export function OutputForm({ open, varieties, bagKg, toll }: {
+export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
   open: MillingRow[]; varieties: PaddyVariety[]; bagKg: Record<Product, number>; toll: TollRule;
+  /** The batch to start on (its number), when opened from the batch's own page. */
+  batchNo?: string;
 }) {
   const t = useTranslations("mill");
-  const [batchId, setBatchId] = useState(open[0]?.id ?? "");
+  const [batchId, setBatchId] = useState((open.find((x) => x.no === batchNo) ?? open[0])?.id ?? "");
   const b = open.find((x) => x.id === batchId) ?? open[0];
   const [rows, setRows] = useState<Record<Product, { bags: number; loose: number }>>({
     headA: { bags: 0, loose: 0 }, headB: { bags: 0, loose: 0 }, brokenA: { bags: 0, loose: 0 },
@@ -433,6 +475,8 @@ export function OutputForm({ open, varieties, bagKg, toll }: {
   const fee = tollFee(toll, { paddyTins: b?.tins ?? 0, headKg: head, brokenKg: broken, branKg: bran, dried: !!b?.dryNo });
   const pays = settle === "cash" ? fee.cash : fee[settle].pays;
   const keeps = (k: Keepable[]) => k.map((x) => t(`fee.keep.${x}`)).join(t("fee.and"));
+  const pct = paddyKg ? (head / paddyKg) * 100 : 0;
+  const lossBad = !!husk && loss / paddyKg > 0.03;
   const ready = !!b && head > 0 && loss >= 0;
   const submit = () => post.run(() => own
     ? millPaddy({ key: post.key, batchId: b!.id, out })
@@ -491,25 +535,29 @@ export function OutputForm({ open, varieties, bagKg, toll }: {
       </form>
 
       <aside className="ml-plan-side ml-one">
-        <Card title={t("form.auto")}>
-          <div className="ml-est">
-            <div className="big"><span>{t("out.yield")}</span><b><Num v={paddyKg ? (head / paddyKg) * 100 : 0} d={1} unit="%" /></b>
-              <small>{t("out.of", { head: nf(head), kg: nf(paddyKg) })}</small></div>
-            <div><span>{husk ? t("out.loss") : t("out.lossHusk")}</span><b className={husk && loss / paddyKg > 0.03 ? "warn" : ""}><Num v={loss} unit={t("unit.kg")} /></b>
-              <small>{paddyKg ? ((loss / paddyKg) * 100).toFixed(1) : 0}%{husk && loss / paddyKg > 0.03 ? `, ${t("out.lossBad")}` : ""}</small></div>
-            {!own ? (
-              <div><span>{t("out.fee")}</span><b><Num v={pays} unit={t("unit.mmk")} /></b>
-                <small><Link href="/production/settings/fee" className="ml-rule-link">{t("in.byRule", { method: t(`fee.b.${toll.basis}`) })}</Link></small>
-                {fee.drying > 0 && <small>{t("out.dryingFee", { v: nf(fee.drying) })}</small>}</div>
-            ) : (
-              <div><span>{t("out.perBag")}</span><b><Num v={head ? (riceCost / head) * (bagKg.headA || 50) : 0} unit={t("unit.mmk")} /></b>
-                <small>{t("out.perBagSub", { v: nf(credit) })}</small></div>
-            )}
+        <section className="card ml-sum" aria-label={t("form.auto")}>
+          <header className="ml-sum-head">
+            <span>{own ? t("out.yield") : t("out.fee")}</span>
+            <b className="ml-sum-total">{own ? <Num v={pct} d={1} unit="%" /> : <Num v={pays} unit={t("unit.mmk")} />}</b>
+            <small>{own ? t("out.of", { head: nf(head), kg: nf(paddyKg) }) : t("sum.yieldIs", { pct: pct.toFixed(1) })}</small>
+          </header>
+          <dl className="ml-sum-lines">
+            <div><dt>{t("plan.input")}</dt><dd>{nf(paddyKg)} {t("unit.kg")}</dd></div>
+            {([["head", head], ["broken", broken], ["bran", bran], ["husk", husk]] as const).filter(([, v]) => v > 0).map(([k, v]) => (
+              <div key={k}><dt>{t(`sum.${k}`)}</dt><dd>− {nf(v)} {t("unit.kg")}</dd></div>))}
+            <div className={`total${lossBad ? " warn" : ""}`}><dt>{husk ? t("out.loss") : t("out.lossHusk")}</dt><dd>{nf(loss)} {t("unit.kg")}</dd>
+              <small>{paddyKg ? ((loss / paddyKg) * 100).toFixed(1) : 0}%{lossBad ? `, ${t("out.lossBad")}` : ""}</small></div>
+          </dl>
+          <div className="ml-sum-notes">
+            {own ? <small>{t("out.perBag")}: <b>{nf(head ? (riceCost / head) * (bagKg.headA || 48) : 0)} {t("unit.mmk")}</b>, {t("out.perBagSub", { v: nf(credit) })}</small> : <>
+              {fee.drying > 0 && <small>{t("out.dryingFee", { v: nf(fee.drying) })}</small>}
+              <small><Link href="/production/settings/fee" className="ml-rule-link">{t("in.byRule", { method: t(`fee.b.${toll.basis}`) })}</Link></small></>}
           </div>
-        </Card>
-        <Card title={t("form.posts")}>
+        </section>
+        <section className="ml-posts">
+          <h2>{t("form.posts")}</h2>
           <PostResult post={post} what={own ? t("out.postsOwn") : t("out.postsFee")} />
-        </Card>
+        </section>
       </aside>
     </div>
   );
@@ -518,12 +566,14 @@ export function OutputForm({ open, varieties, bagKg, toll }: {
 /* ------------------------------------------------------------------- FG -- */
 
 /** Packing: loose rice from a milled batch into bags of one size; the empty bags' cost goes into the rice. */
-export function PackingForm({ packable, sizes, bags: empties, lastBag }: {
+export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
   packable: Packable[]; sizes: PackSize[]; bags: EmptyBag[]; lastBag: Record<string, string>;
+  /** The milled batch to start on (its number), when opened from the batch's own page. */
+  pick?: string;
 }) {
   const t = useTranslations("mill");
   const picks = packable.flatMap((b) => b.items.map((i) => ({ key: `${b.batchId}:${i.itemId}`, batch: b, ...i })));
-  const [key, setKey] = useState(picks[0]?.key ?? "");
+  const [key, setKey] = useState((picks.find((p) => p.batch.batchNo === pick) ?? picks[0])?.key ?? "");
   const cur = picks.find((p) => p.key === key) ?? picks[0];
   const [sizeId, setSizeId] = useState(sizes[0]?.id ?? "");
   const size = sizes.find((z) => z.id === sizeId) ?? sizes[0];
@@ -586,16 +636,23 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag }: {
       </form>
 
       <aside className="ml-plan-side ml-one">
-        <Card title={t("form.auto")}>
-          <div className="ml-est">
-            <div className="big"><span>{t("pk.packed")}</span><b><Num v={kg} unit={t("unit.kg")} /></b>
-              <small>{t("pk.bagsOf", { n, size: size?.name ?? "" })}</small></div>
-            <div><span>{t("pk.left")}</span><b><Num v={cur ? cur.looseKg - kg : 0} unit={t("unit.kg")} /></b></div>
-          </div>
-        </Card>
-        <Card title={t("form.posts")}>
+        <section className="card ml-sum" aria-label={t("form.auto")}>
+          <header className="ml-sum-head">
+            <span>{t("pk.packed")}</span>
+            <b className="ml-sum-total"><Num v={kg} unit={t("unit.kg")} /></b>
+            <small>{t("pk.bagsOf", { n, size: size?.name ?? "" })}</small>
+          </header>
+          <dl className="ml-sum-lines">
+            <div><dt>{t("sum.looseNow")}</dt><dd>{nf(cur?.looseKg ?? 0)} {t("unit.kg")}</dd><small>{cur?.name}</small></div>
+            <div><dt>{t("pk.packed")}</dt><dd>− {nf(kg)} {t("unit.kg")}</dd></div>
+            <div className="total"><dt>{t("pk.left")}</dt><dd>{nf(cur ? cur.looseKg - kg : 0)} {t("unit.kg")}</dd></div>
+          </dl>
+          <div className="ml-sum-notes">{bag && <small>{t("sum.emptyLeft", { name: bag.name, n: nf(bag.onHand - n) })}</small>}</div>
+        </section>
+        <section className="ml-posts">
+          <h2>{t("form.posts")}</h2>
           <PostResult post={post} what={bagItemId ? t("pk.posts") : t("pk.postsNone")} href="/production/packing/history" hrefLabel={t("rec.packing")} />
-        </Card>
+        </section>
       </aside>
     </div>
   );
@@ -605,13 +662,20 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag }: {
 
 /** One posting from a floor form: a fresh key per document, so a double click posts once. */
 export function usePost() {
+  const t = useTranslations("mill");
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [pending, start] = useTransition();
   const [result, setResult] = useState<MillResult | MillSaved | null>(null);
-  const run = (call: () => Promise<MillResult | MillSaved>) => start(async () => {
-    const r = await call();
+  // Every floor form saves through here, so each one says how it went in a toast as well as beside its button.
+  const run = (call: () => Promise<MillResult | MillSaved>, ok?: (no: string) => string) => start(async () => {
+    let r: MillResult | MillSaved;
+    try { r = await call(); } catch { r = { error: t("act.failed") }; }
     setResult(r);
-    if ("ok" in r) setKey(crypto.randomUUID());
+    if ("ok" in r) {
+      setKey(crypto.randomUUID());
+      const no = "docNo" in r ? r.docNo : r.no;
+      notify("success", ok ? ok(no) : no ? t("act.saved", { no }) : t("act.savedPlain"));
+    } else notify("error", r.error);
   });
   return { key, pending, result, run };
 }

@@ -47,7 +47,7 @@ function HandBack({ cust, bagKg }: { cust: CustomerPaddy; bagKg: Record<BackKey,
   return (
     <form className="ml-handback" onSubmit={(e) => {
       e.preventDefault();
-      if (total > 0 && !over) post.run(async () => { const r = await returnCustomerRice({ key: post.key, customerId: cust.id, kg }); if ("ok" in r) setRows(empty()); return r; });
+      if (total > 0 && !over) post.run(async () => { const r = await returnCustomerRice({ key: post.key, customerId: cust.id, kg }); if ("ok" in r) setRows(empty()); return r; }, () => t("act.handedBack", { name: cust.name }));
     }}>
       <h3 className="ml-sec">{t("cust.handBack")}</h3>
       <table className="ml-count-grid">

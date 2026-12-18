@@ -56,8 +56,11 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   counted (packing items in pieces) it posts `postPacking`: rice and bags
   out at FIFO cost, the rice back in carrying both. Without, nothing posts
   and the lot is a record only (document_id empty).
-- **Records:** `/production` lists milling batches (`/production/[no]` is
-  one batch); intake, drying and packing have lists at
+- **Records:** `/production` (Batches) lists every lot on its road: paddy
+  free in store (own by variety, customers' lots), dryer loads not yet
+  planned, and milling batches, each with a stage bar whose steps link to
+  that step's record (`?q=` opens a records list searched to one number);
+  `/production/[no]` is one batch with its progress line; intake, drying and packing have lists at
   `/production/<stage>/history`, the forms stay at `/production/<stage>`.
   All from lib/mill-batches.ts. The factory view (`/`) reads the same
   records through lib/factory.ts and reloads them every minute; nothing on
@@ -67,7 +70,7 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   customers' (never in our stock). The dispatch yard on the photo
   (components/dispatch-yard.tsx) draws those figures as sacks, 48 kg each:
   gold band ordered, blue band customers', outline ordered but not in stock;
-  they drop in and slide out as the records change. Not built: polishing, QC, dispatch as stages;
+  no animation (owner, 2026-12-18). Not built: polishing, QC, dispatch as stages;
   correcting a wrong lot, hand-back, closed batch or packing lot; landed
   cost on intake; machinery; meter or scale readings.
 - **Look (owner, 2026-12-18):** every mill screen but the factory view is the

@@ -43,13 +43,18 @@ export function MillPage({ children }: { children: React.ReactNode }) {
 }
 
 /** A stage's history: its title and actions above one list card, as the ERP's record pages are. */
-export function MillRecords({ title, hint, actions, children }: { title: string; hint?: string; actions?: React.ReactNode; children: React.ReactNode }) {
+export function MillRecords({ title, hint, lead, actions, above, children }: { title: string; hint?: string;
+  /** What the page is for: said in the "?" beside the title. */
+  lead?: string; actions?: React.ReactNode;
+  /** Figures shown between the title and the list. */
+  above?: React.ReactNode; children: React.ReactNode }) {
   return (
     <div className="ml">
       <header className="ml-top">
-        <div><h1>{title} {hint && <Hint text={hint} />}</h1></div>
+        <div><h1>{title} {(hint || lead) && <Hint text={[lead, hint].filter(Boolean).join(" ")} />}</h1></div>
         {actions && <div className="ml-acts">{actions}</div>}
       </header>
+      {above}
       <section className="card">{children}</section>
     </div>
   );
@@ -69,5 +74,65 @@ export function MillSettingsTabs({ on }: { on: "buy" | "fee" }) {
       <Link href="/production/settings" aria-current={on === "buy" ? "page" : undefined}>{t("set.title")}</Link>
       <Link href="/production/settings/fee" aria-current={on === "fee" ? "page" : undefined}>{t("fee.title")}</Link>
     </nav>
+  );
+}
+
+/**
+ * A half-circle gauge: one reading on a scale from lo to hi, with the goal
+ * marked. `good` says which side of the goal is the good one, so the fill
+ * turns to the warning colour on the other side.
+ */
+export function Gauge({ v, lo, hi, goal, good = "above", label }: { v: number | null; lo: number; hi: number; goal?: number; good?: "above" | "below"; label: string }) {
+  const at = (x: number) => Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+  const pt = (f: number) => { const a = Math.PI * (1 - f); return [50 + 40 * Math.cos(a), 50 - 40 * Math.sin(a)]; };
+  const off = v != null && goal != null && (good === "above" ? v < goal : v > goal);
+  const [gx, gy] = goal != null ? pt(at(goal)) : [0, 0];
+  const [ix, iy] = goal != null ? [50 + (gx - 50) * 0.78, 50 + (gy - 50) * 0.78] : [0, 0];
+  return (
+    <svg className={`ml-gauge${off ? " off" : ""}`} viewBox="0 0 100 56" role="img" aria-label={label}>
+      <path className="track" d="M10 50 A40 40 0 0 1 90 50" />
+      {v != null && <path className="fill" d="M10 50 A40 40 0 0 1 90 50" pathLength={100} strokeDasharray={`${at(v) * 100} 100`} />}
+      {goal != null && <line className="goal" x1={ix} y1={iy} x2={gx + (gx - 50) * 0.18} y2={gy + (gy - 50) * 0.18} />}
+    </svg>
+  );
+}
+
+/** A part of a whole as a thin bar, for a table cell: n of `of`. */
+export function Meter({ n, of, label }: { n: number; of: number; label: string }) {
+  const pct = of > 0 ? Math.min(100, (n / of) * 100) : 0;
+  return <span className={`ml-meter${pct >= 100 ? " full" : ""}`} role="img" aria-label={label}><i style={{ width: `${pct}%` }} /></span>;
+}
+
+export const PARTS = ["head", "broken", "bran", "husk", "loss"] as const;
+export type Part = (typeof PARTS)[number];
+/** Which part of the paddy each product is. */
+export const partOf = (product: string | null): Part | null =>
+  !product ? null : product.startsWith("head") ? "head" : product.startsWith("broken") ? "broken" : product === "bran" ? "bran" : product === "husk" ? "husk" : null;
+
+/** The batch's paddy as one bar, split by where each kilogram went; `big` adds the legend under it. */
+export function YieldStrip({ parts, input, big }: { parts: Record<Part, number>; input: number; big?: boolean }) {
+  const t = useTranslations("mill");
+  const kg = (v: number) => Math.round(v).toLocaleString("en-US");
+  const shown = PARTS.filter((p) => parts[p] > 0);
+  const said = shown.map((p) => t("partKg", { part: t(`part.${p}`), kg: kg(parts[p]) })).join(", ");
+  return (
+    <figure className={`ml-strip${big ? " big" : ""}`}>
+      <div className="ml-strip-bar" role="img" aria-label={t("stripLabel", { kg: kg(input), parts: said })}>
+        {shown.map((p) => <span key={p} className={`ml-seg ${p}`} style={{ flexGrow: parts[p] }} />)}
+      </div>
+      {big && (
+        <figcaption className="ml-strip-legend">
+          {shown.map((p) => (
+            <div key={p} className={`ml-leg ${p}`} style={{ flexGrow: Math.max(parts[p], input * 0.11) }}>
+              {/* husk not weighed: what is left is husk and loss together, not dust alone */}
+              <span className="ml-leg-name">{p === "loss" && !parts.husk ? t("out.lossHusk") : t(`part.${p}`)}</span>
+              <b>{kg(parts[p])}<small> {t("unit.kg")}</small></b>
+              <span className="ml-leg-pct">{input ? ((parts[p] / input) * 100).toFixed(1) : 0}%</span>
+              {p === "loss" && parts.husk > 0 && <span className="ml-leg-who">{t("dust")}</span>}
+            </div>
+          ))}
+        </figcaption>
+      )}
+    </figure>
   );
 }

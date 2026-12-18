@@ -1,5 +1,6 @@
 import type { Sql, TransactionSql } from "postgres";
 import { sql, DISPLAY_TZ } from "./db";
+import { MILL_CODES } from "./paddy";
 
 /**
  * Drying and milling batches (rm0005): the floor's records between intake and
@@ -25,6 +26,8 @@ export type Source =
 export type DryingRow = {
   id: string; no: string; own: boolean; label: string; variety: string; kg: number; tins: number | null; kgPerTin: number;
   dryer: string; moistureIn: number; startedAt: string; endedAt: string | null; moistureOut: number | null; dryKg: number | null;
+  /** The customer lot it came from (none for the mill's own paddy). */
+  lotNo: string | null;
 };
 
 export type MillingRow = {
@@ -84,7 +87,7 @@ const SOURCE = (co: string) => sql`
   left join customer_paddy_lot l on l.id = b.lot_id
   left join item li on li.id = l.item_id
   left join business_partner p on p.id = l.customer_id`;
-const SOURCE_COLS = sql`coalesce(oi.name, li.name) as name, coalesce(oi.name_my, li.name_my) as name_my, p.name as customer, l.lot_no,
+const SOURCE_COLS = sql`coalesce(oi.name, li.name) as name, coalesce(oi.name_my, li.name_my) as name_my, p.name as customer, p.id as customer_id, l.lot_no,
   coalesce(b.kg, b.tins * l.kg / l.tins)::float as kg_in, b.tins::float as tins,
   coalesce(oiu.factor, l.kg / l.tins)::float as kg_per_tin`;
 const label = (my: boolean, r: any) => (r.customer ? `${r.customer}, ${r.lot_no}` : variety(my, r));
@@ -103,7 +106,7 @@ export async function dryingOnFloor(co: string, my: boolean): Promise<DryingRow[
   return rows.map((r: any) => ({
     id: r.id, no: r.batch_no, own: !r.customer, label: label(my, r), variety: variety(my, r), kg: r.kg_in, tins: r.tins,
     kgPerTin: r.kg_per_tin, dryer: r.dryer, moistureIn: r.moisture_in, startedAt: r.started_at,
-    endedAt: r.ended_at, moistureOut: r.moisture_out, dryKg: r.dry_kg,
+    endedAt: r.ended_at, moistureOut: r.moisture_out, dryKg: r.dry_kg, lotNo: r.lot_no,
   }));
 }
 
@@ -145,6 +148,11 @@ export async function nextBatchNo(q: Q, co: string, kind: "DRY" | "MIL" | "FG", 
 
 /** Now on the mill's clock, as a datetime-local input wants it. */
 export const localNow = () => new Date().toLocaleString("sv-SE", { timeZone: DISPLAY_TZ }).slice(0, 16).replace(" ", "T");
+/** The last n days at the mill, oldest first, today last (YYYY-MM-DD). */
+export const lastDays = (n: number) => {
+  const today = Date.parse(`${localNow().slice(0, 10)}T00:00:00Z`);
+  return Array.from({ length: n }, (_, i) => new Date(today - (n - 1 - i) * 864e5).toISOString().slice(0, 10));
+};
 
 // ---------------------------------------------------------------- packing --
 // Packing lots (rm0006): rice from one milled batch put into bags of a size
@@ -214,12 +222,15 @@ const day = (col: unknown) => sql`to_char(${col as never} at time zone ${DISPLAY
 export type IntakeRecord = {
   key: string; own: boolean; no: string; docId: string | null; date: string; party: string; variety: string;
   kg: number; tins: number; amount: number | null; milledTins: number | null;
+  partyId: string | null;
+  /** A customer's lot: the dryer loads and milling batches made from it (the mill's own paddy is pooled, so none). */
+  dryNos: string[]; milNos: string[];
 };
 
 /** Paddy weighed in: the mill's own (paddy on purchase invoices) and customers' lots. */
 export async function intakeHistory(co: string, my: boolean): Promise<IntakeRecord[]> {
   const [own, cus] = await Promise.all([
-    sql`select l.id, d.id as doc_id, d.doc_no, to_char(d.doc_date, 'YYYY-MM-DD') as date, p.name as party, i.name, i.name_my,
+    sql`select l.id, d.id as doc_id, d.doc_no, to_char(d.doc_date, 'YYYY-MM-DD') as date, p.id as party_id, p.name as party, i.name, i.name_my,
                 l.base_qty::float as kg, (l.base_qty / nullif(iu.factor, 0))::float as tins, l.net_amount::float as amount
            from document d join document_line l on l.document_id = d.id
            join item i on i.id = l.item_id join item_group g on g.id = i.item_group_id and g.code = 'PD'
@@ -228,7 +239,9 @@ export async function intakeHistory(co: string, my: boolean): Promise<IntakeReco
           where d.company_id = ${co} and d.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED'
             and d.reversed_by_document_id is null
             and not exists (select 1 from document o where o.reversed_by_document_id = d.id)`,
-    sql`select l.id, l.lot_no, to_char(l.received_on, 'YYYY-MM-DD') as date, p.name as party, i.name, i.name_my,
+    sql`select l.id, l.lot_no, to_char(l.received_on, 'YYYY-MM-DD') as date, p.id as party_id, p.name as party, i.name, i.name_my,
+                array(select batch_no from drying_batch where lot_id = l.id and cancelled_at is null order by batch_no) as dry_nos,
+                array(select batch_no from milling_batch where lot_id = l.id and cancelled_at is null order by batch_no) as mil_nos,
                 l.kg::float as kg, l.tins::float as tins,
                 (select coalesce(sum(m.tins), 0) from customer_paddy_milling m where m.lot_id = l.id)::float as milled
            from customer_paddy_lot l join item i on i.id = l.item_id join business_partner p on p.id = l.customer_id
@@ -236,9 +249,9 @@ export async function intakeHistory(co: string, my: boolean): Promise<IntakeReco
   ]);
   return [
     ...own.map((r): IntakeRecord => ({ key: r.id, own: true, no: r.doc_no, docId: r.doc_id, date: r.date, party: r.party ?? "",
-      variety: variety(my, r), kg: r.kg, tins: r.tins ?? 0, amount: r.amount, milledTins: null })),
+      variety: variety(my, r), kg: r.kg, tins: r.tins ?? 0, amount: r.amount, milledTins: null, partyId: r.party_id, dryNos: [], milNos: [] })),
     ...cus.map((r): IntakeRecord => ({ key: r.id, own: false, no: r.lot_no, docId: null, date: r.date, party: r.party,
-      variety: variety(my, r), kg: r.kg, tins: r.tins, amount: null, milledTins: r.milled })),
+      variety: variety(my, r), kg: r.kg, tins: r.tins, amount: null, milledTins: r.milled, partyId: r.party_id, dryNos: r.dry_nos, milNos: r.mil_nos })),
   ];
 }
 
@@ -257,14 +270,14 @@ export async function dryingHistory(co: string, my: boolean): Promise<DryingReco
   return rows.map((r): DryingRecord => ({
     id: r.id, no: r.batch_no, own: !r.customer, label: label(my, r), variety: variety(my, r), kg: r.kg_in, tins: r.tins,
     kgPerTin: r.kg_per_tin, dryer: r.dryer, moistureIn: r.moisture_in, startedAt: r.started_at, endedAt: r.ended_at,
-    moistureOut: r.moisture_out, dryKg: r.dry_kg, fuelKg: r.fuel_kg, millNo: r.mill_no,
+    moistureOut: r.moisture_out, dryKg: r.dry_kg, fuelKg: r.fuel_kg, millNo: r.mill_no, lotNo: r.lot_no,
     status: r.cancelled ? "cancelled" : r.mill_no ? (r.milled ? "milled" : "milling") : r.dry_kg ? "dried" : "drying",
   }));
 }
 
 export type MillingRecord = Omit<MillingRow, "itemId"> & {
   status: "planned" | "milled" | "cancelled"; closedAt: string | null; docId: string | null; docNo: string | null;
-  riceKg: number | null; packedKg: number;
+  riceKg: number | null; packedKg: number; lotNo: string | null;
 };
 
 /** Every milling batch: planned, milled with what it made, or cancelled. */
@@ -287,7 +300,7 @@ export async function millingHistory(co: string, my: boolean, no?: string): Prom
   return rows.map((r): MillingRecord => ({
     id: r.id, no: r.batch_no, own: !r.customer, label: label(my, r), variety: variety(my, r), kg: r.kg_in, tins: r.tins,
     dryKg: r.dry_kg, dryNo: r.dry_no, line: r.line, shift: r.shift, operator: r.operator, startsAt: r.starts_at,
-    closedAt: r.closed_at, docId: r.doc_id, docNo: r.doc_no, riceKg: r.rice_kg, packedKg: r.packed_kg,
+    closedAt: r.closed_at, docId: r.doc_id, docNo: r.doc_no, riceKg: r.rice_kg, packedKg: r.packed_kg, lotNo: r.lot_no,
     status: r.cancelled ? "cancelled" : r.closed_at ? "milled" : "planned",
   }));
 }
@@ -321,10 +334,11 @@ export async function batchOutput(co: string, my: boolean, b: { id: string; own:
   if (b.own) {
     if (!b.docId) return [];
     const rows = await sql`
-      select l.id, i.name, i.name_my, l.base_qty::float as kg, l.unit_price::float as unit_cost, l.net_amount::float as value
+      select l.id, i.code, i.name, i.name_my, l.base_qty::float as kg, l.unit_price::float as unit_cost, l.net_amount::float as value
         from document_line l join item i on i.id = l.item_id
        where l.document_id = ${b.docId} and l.company_id = ${co} and l.base_qty > 0 order by l.line_no`;
-    return rows.map((r) => ({ key: r.id, name: my && r.name_my ? r.name_my : r.name, product: null, kg: r.kg, unitCost: r.unit_cost, value: r.value }));
+    const byCode = new Map(Object.entries(MILL_CODES).map(([k, code]) => [code as string, k]));
+    return rows.map((r) => ({ key: r.id, name: my && r.name_my ? r.name_my : r.name, product: byCode.get(r.code) ?? null, kg: r.kg, unitCost: r.unit_cost, value: r.value }));
   }
   const [m] = await sql`
     select head_a::float, head_b::float, broken_a::float, broken_b::float, bran::float, husk::float

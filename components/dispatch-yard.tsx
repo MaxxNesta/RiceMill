@@ -1,6 +1,5 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import type { FactoryData } from "@/lib/factory";
 
@@ -30,33 +29,13 @@ function slot(i: number) {
   return { c: left, r };
 }
 
-/**
- * A count of bags that changes with the records: new bags drop on, bags
- * that went out slide off toward the gate, then go.
- */
-function usePile(n: number) {
-  const [held, setHeld] = useState(n);
-  const [from, setFrom] = useState(0);
-  useEffect(() => {
-    if (n >= held) { setFrom(held); setHeld(n); return; }
-    const id = setTimeout(() => { setHeld(n); setFrom(n); }, 900);
-    return () => clearTimeout(id);
-  }, [n, held]);
-  return { total: Math.max(n, held), from };
-}
-
-/** A bag on the photo; its drop delay is fixed when it lands, so later counts do not restart it. */
-function Bag({ className, left, top, z, delay }: { className: string; left: number; top: number; z: number; delay: number }) {
-  const [d] = useState(delay);
-  return (
-    <span className={className} style={{ left: `${left}%`, top: `${top}%`, zIndex: z, ["--d" as string]: `${d}ms` }}>
-      <Sack />
-    </span>
-  );
+/** A bag on the photo. */
+function Bag({ className, left, top, z }: { className: string; left: number; top: number; z: number }) {
+  return <span className={className} style={{ left: `${left}%`, top: `${top}%`, zIndex: z }}><Sack /></span>;
 }
 
 function Pile({ at, solid, ghost, kind }: { at: Pt; solid: number; ghost: number; kind: string }) {
-  const { total, from } = usePile(solid + ghost);
+  const total = solid + ghost;
   return (
     <>
       {total > 0 && <span className="yd-shade" style={{ left: `${at.left + 0.4}%`, top: `${at.top}%` }} />}
@@ -64,8 +43,7 @@ function Pile({ at, solid, ghost, kind }: { at: Pt; solid: number; ghost: number
         const { c, r } = slot(i);
         const left = at.left + (c - 3 + r / 2) * 0.8;
         const top = at.top - r * 0.95;
-        const state = i >= solid + ghost ? " out" : i >= solid ? " ghost" : "";
-        return <Bag key={i} className={`yd-bag yd-${kind}${state}`} left={left} top={top} z={1 + r} delay={Math.max(0, i - from) * 45} />;
+        return <Bag key={i} className={`yd-bag yd-${kind}${i >= solid ? " ghost" : ""}`} left={left} top={top} z={1 + r} />;
       })}
     </>
   );

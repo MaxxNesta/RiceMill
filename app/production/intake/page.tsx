@@ -7,18 +7,22 @@ import { Hint, MillPage } from "@/components/production-bits";
 import { IntakeForm } from "@/components/stage-forms";
 
 /** Paddy intake at the weighbridge: the mill's own paddy posts a purchase; a customer's is weights only. */
-export default async function Intake() {
+export default async function Intake({ searchParams }: { searchParams: Promise<{ for?: string }> }) {
   const user = await requireUser();
+  // Opened from Customer paddy: start on the customer's side and lead back there.
+  const forCustomer = (await searchParams).for === "customer";
   const [t, rule, m] = await Promise.all([
     getTranslations("mill"), paddyRule(user.companyId), millMasters(user.companyId, (await getLocale()) === "my"),
   ]);
   return (
     <MillPage>
-      <Link href="/production/intake/history" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.intake")}</Link>
+      {forCustomer
+        ? <Link href="/production/customers" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("cust.title")}</Link>
+        : <Link href="/production/intake/history" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.intake")}</Link>}
       <header className="ml-top">
         <div><h1>{t("in.title")} <Hint text={t("in.lead")} /></h1></div>
       </header>
-      <IntakeForm suppliers={m.suppliers} customers={m.customers} varieties={m.varieties} rule={rule} />
+      <IntakeForm suppliers={m.suppliers} customers={m.customers} varieties={m.varieties} rule={rule} owner={forCustomer ? "CUSTOMER" : "OWN"} />
     </MillPage>
   );
 }
