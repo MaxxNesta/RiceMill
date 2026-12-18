@@ -91,8 +91,10 @@ export function ordersAndDeliveriesOn(company: HasFeatures) {
 // just development"). Everyone acts as the owner. Turn back on (true) before the
 // app holds real data or is reachable by anyone else. Test accounts with known
 // passwords: scripts/test-accounts.mjs.
-// Fails closed: off only under `next dev`; any production build (npm run build / deploy) signs in.
-export const SIGN_IN_REQUIRED = process.env.NODE_ENV === "production";
+// Off on the deployed site too (owner, 2026-12-18: "disable now, enable later"):
+// anyone with the link acts as the owner. To turn it back on, set this to true
+// and redeploy, or set AUTH_REQUIRED=true on Vercel (no code change needed).
+export const SIGN_IN_REQUIRED = false;
 
 /**
  * Pages that exist only where a shop's switch is on (2026-12-05, owner: "make

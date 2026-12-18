@@ -99,7 +99,9 @@ branch for tests and move the guards to that.
 
 ## Auth
 
-`SIGN_IN_REQUIRED` in `lib/features.ts` is on. Roles and permissions live in
+`SIGN_IN_REQUIRED` in `lib/features.ts` is **off** for now, the deployed site
+included (owner, 2026-12-18): everyone acts as the owner. Turn it on (true, or
+`AUTH_REQUIRED=true` on Vercel) before real data goes in. Roles and permissions live in
 `lib/auth-core.ts`; `middleware.ts` gates pages by path and every server
 action in `lib/actions.ts` calls `requirePermission` first. A new server action
 must do the same — the menu hiding a link is not access control.

@@ -6,6 +6,7 @@ import { signOut } from "@/lib/auth-actions";
 import { branchName } from "@/lib/hr-shell";
 import { LanguageSwitcher, LanguageSegments } from "@/components/language-switcher";
 import { SignOutButton } from "@/components/sign-out-button";
+import { ThemeSwitch, type Theme } from "@/components/theme-switch";
 
 /**
  * The right end of a top bar: the role preview (test sites), the language,
@@ -16,7 +17,9 @@ export async function ShellUser({ compact }: { compact?: boolean }) {
   const user = await currentUser();
   if (!user) return null;
   const [sh, roleT] = await Promise.all([getTranslations("shell"), getTranslations("roles")]);
-  const previewing = previewAllowed() && Boolean((await cookies()).get(PREVIEW_ROLE_COOKIE)?.value);
+  const jar = await cookies();
+  const previewing = previewAllowed() && Boolean(jar.get(PREVIEW_ROLE_COOKIE)?.value);
+  const theme = jar.get("theme")?.value;
   const branch = previewing && user.branchId ? await branchName(user.branchId) : undefined;
   return (
     <>
@@ -26,6 +29,7 @@ export async function ShellUser({ compact }: { compact?: boolean }) {
           <button type="submit" className="btn tiny">Stop</button>
         </form>
       )}
+      <ThemeSwitch initial={(theme === "light" || theme === "dark" ? theme : "auto") as Theme} />
       <LanguageSwitcher compact={compact} />
       <details className="usermenu">
         <summary aria-label={`${user.name}, ${roleT(user.role)}`}>{user.initials}</summary>

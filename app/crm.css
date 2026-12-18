@@ -21,8 +21,17 @@
     background: linear-gradient(170deg, #12151B 0%, #0D1015 100%);
   }
 }
+/* forced dark (theme switch) */
+:root[data-theme="dark"] .hrx-shell.crx {
+    --hx-bg: #101318; --hx-card: #1A1E25; --hx-field: #151920; --hx-line: rgba(255,255,255,.08); --hx-sub: #9AA2AF; --hx-ink: #EEF1F5; --hx-forest: #EEF1F5;
+    --cx-blue-w: #1E2A42; --cx-blue-ink: #A9BDF0; --cx-co-w: #3A2224; --cx-co-ink: #F0A0A0;
+    --cx-glass: rgba(255,255,255,.04); --cx-glass-b: rgba(255,255,255,.07);
+    background: linear-gradient(170deg, #12151B 0%, #0D1015 100%);
+  }
 body:has(.hrx-shell.crx) { background: #E9ECF1; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) body:has(.hrx-shell.crx) { background: #101318; } }
+/* forced dark (theme switch) */
+:root[data-theme="dark"] body:has(.hrx-shell.crx) { background: #101318; }
 .crx .hrx-nav { background: var(--cx-glass); border: 1px solid var(--cx-glass-b); }
 .crx .hrx-nav a.on { background: var(--hx-ink); color: var(--hx-card); }
 .crx-brand { gap: 10px; }

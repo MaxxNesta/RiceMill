@@ -30,7 +30,7 @@ import { ShellUser } from "@/components/shell-user";
 import { linkedEmployee } from "@/lib/hr-shell";
 import { SidebarCollapse } from "@/components/sidebar-collapse";
 import { Toast } from "@/components/toast";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { currentUser } from "@/lib/auth";
 import { DatePickerFix } from "@/components/date-picker-fix";
 import { NavTracker } from "@/components/back-link";
@@ -120,6 +120,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const clocksIn = Boolean(linked && linked.clock_in !== "NONE");
   // The interface language: English, or Myanmar laid over it (i18n/request.ts).
   const locale = await getLocale();
+  // Light or dark as chosen in the top bar (theme-switch.tsx); none follows the device.
+  const themeCookie = (await cookies()).get("theme")?.value;
+  const theme = themeCookie === "light" || themeCookie === "dark" ? themeCookie : undefined;
   const messages = await getMessages();
   const n = await getTranslations("nav");
   const nEn = await getTranslations({ locale: "en", namespace: "nav" });
@@ -130,14 +133,14 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   if (bare) {
     return (
-      <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`}>
+      <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`} data-theme={theme}>
         <body><NextIntlClientProvider locale={locale} messages={messages}><main className="bare">{children}</main><Toast /></NextIntlClientProvider><Analytics /></body>
       </html>
     );
   }
 
   return (
-    <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`}>
+    <html lang={locale} className={`${geist.variable} ${notoMyanmar.variable}`} data-theme={theme}>
       <body>
         <NextIntlClientProvider locale={locale} messages={messages}>
         {/* Before first paint, so a rail somebody collapsed yesterday does not
