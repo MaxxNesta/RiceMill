@@ -12,7 +12,7 @@ export default async function PaddyRuleSettings() {
   const user = await requirePermission("settings.manage");
   const [t, rule] = await Promise.all([getTranslations("mill"), paddyRule(user.companyId)]);
   return (
-    <MillPage tab="production">
+    <MillPage>
       <Link href="/production/intake" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("in.title")}</Link>
       <header className="ml-top">
         <div><h1>{t("set.title")} <Hint text={t("set.lead")} /></h1></div>

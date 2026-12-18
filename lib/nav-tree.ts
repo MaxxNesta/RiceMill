@@ -4,6 +4,13 @@ import { consignmentOn, ordersAndDeliveriesOn, serialTrackingOn, switchRefusal }
 import type { getCompany } from "./queries";
 
 /**
+ * Hidden from the menu for now (owner, 2026-12-18): the retail add-ons (offers,
+ * members, gift cards, shift close) and HR & Payroll. Their pages stay open by
+ * their address; set false to bring them back.
+ */
+const MILL_HIDES = true;
+
+/**
  * The menu, once (2026-12-06, nav redesign): the sidebar, the top bar's
  * breadcrumb and the Ctrl K box all read this list, so a page is named the
  * same everywhere and nothing is offered that the door would refuse. Every
@@ -64,10 +71,15 @@ export function buildNav({ company, user, linked, t, en }: {
     seesMainDashboard(user) ? { key: "dashboard", label: t("dashboard"), en: en("dashboard"), icon: "dashboard", href: "/", match: [], groups: [] } : null,
     may("pos.sell") && mod("sales") ? { key: "counterSale", label: t("counterSale"), en: en("counterSale"), icon: "till", href: "/pos", match: [], groups: [] } : null,
 
-    // Production (rice mill, 2026-12-17): batches, and customers' paddy held for milling. PREVIEW screens for now.
+    // Production (rice mill): milling batches, customers' paddy, each stage's records, the mill's settings.
     {
       key: "production", label: t("production"), en: en("production"), icon: "production", match: ["/production"],
-      groups: [group(null, [it("productionBatches", "/production", true), it("customerPaddy", "/production/customers"), it("paddyRule", "/production/settings")])],
+      groups: [
+        group(null, [it("productionBatches", "/production", true), it("customerPaddy", "/production/customers")]),
+        group("millRecords", [it("intakeRecords", "/production/intake/history"), it("dryingRecords", "/production/drying/history"),
+          it("packingRecords", "/production/packing/history")]),
+        group(null, [it("paddyRule", "/production/settings")]),
+      ],
     },
 
     may("sales.view") && mod("sales") ? {
@@ -78,9 +90,9 @@ export function buildNav({ company, user, linked, t, en }: {
           when(deliveries, it("salesOrders", "/sales/orders", true)), when(wholesale, it("consignmentSale", "/sales/consignment")),
           it("customerReturns", "/sales/returns", true), it("creditNotes", "/sales/credit-notes", true), it("volumeDiscounts", "/sales/discounts", true)]),
         group("receivables", [it("receivables", "/receivables", true), it("customerAdvances", "/receivables/advances")]),
-        // Retail add-ons (0271): offers, members, gift cards, the till's shift close.
-        group("retail", [it("promotions", "/sales/promotions"), it("members", "/sales/members"),
-          it("giftCards", "/sales/gift-cards"), when(may("pos.sell"), it("shiftClose", "/pos/shift")),
+        // Retail add-ons (0271): offers, members, gift cards, the till's shift close. Hidden for the mill (MILL_HIDES).
+        group("retail", [when(!MILL_HIDES, it("promotions", "/sales/promotions")), when(!MILL_HIDES, it("members", "/sales/members")),
+          when(!MILL_HIDES, it("giftCards", "/sales/gift-cards")), when(!MILL_HIDES && may("pos.sell"), it("shiftClose", "/pos/shift")),
           // Only while something waits for a manager; the page itself stays open by its address.
           when(may("documents.void") && company?.offline_to_check, it("offlineSales", "/sales/offline-sales"))]),
       ],
@@ -146,7 +158,7 @@ export function buildNav({ company, user, linked, t, en }: {
         it("faMoves", "/fixed-assets/moves"), it("faReconcile", "/fixed-assets/reconcile"), it("faReports", "/fixed-assets/reports"), it("faSettings", "/fixed-assets/settings"), it("faGuide", "/fixed-assets/guide")])],
     } : null,
 
-    (linked || may("hr.employees.view") || may("hr.advances") || may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.attendance.view")) && mod("hr")
+    !MILL_HIDES && (linked || may("hr.employees.view") || may("hr.advances") || may("hr.salary.view") || may("hr.payroll.accounting") || may("hr.attendance.view")) && mod("hr")
       ? { key: "hr", label: t("hrPayroll"), en: en("hrPayroll"), icon: "hr", href: "/hr", matchPrefix: "/hr", match: [], groups: [] } : null,
 
     may("reports.view") && (mod("sales") || mod("inventory") || mod("purchases") || mod("accounting")) ? {

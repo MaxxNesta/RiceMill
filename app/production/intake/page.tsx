@@ -13,8 +13,8 @@ export default async function Intake() {
     getTranslations("mill"), paddyRule(user.companyId), millMasters(user.companyId, (await getLocale()) === "my"),
   ]);
   return (
-    <MillPage tab="production">
-      <Link href="/production" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("batch.all")}</Link>
+    <MillPage>
+      <Link href="/production/intake/history" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.intake")}</Link>
       <header className="ml-top">
         <div><h1>{t("in.title")} <Hint text={t("in.lead")} /></h1></div>
       </header>

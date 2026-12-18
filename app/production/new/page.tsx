@@ -1,26 +1,26 @@
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { useTranslations } from "next-intl";
-import { BATCHES, BAG_KG, RECOVERY_TARGET, NEXT_SEQ, paddyLots, stageLot } from "@/lib/production-preview";
+import { getLocale, getTranslations } from "next-intl/server";
+import { requireUser } from "@/lib/auth";
+import { sql } from "@/lib/db";
+import { BAG_KG, RECOVERY_TARGET, dryingOnFloor, freeSources, localNow, openMilling } from "@/lib/mill-batches";
 import { Hint, MillPage } from "@/components/production-bits";
 import { MillingForm } from "@/components/stage-forms";
 
-/** Stages a batch still holds its line in: from weigh-in until its weights are approved. */
-const ON_LINE = ["WEIGH_IN", "PADDY_STORE", "DRYING", "READY_TO_MILL", "MILLING", "REVIEW"];
-
-/** Milling batch setup (MIL-): the supervisor picks the dry lots fed into the hopper. PREVIEW: nothing is saved. */
-export default function PlanBatch() {
-  const t = useTranslations("mill");
-  const queues = Object.fromEntries(["A", "B"].map((l) => [l,
-    BATCHES.filter((b) => b.line === `Mill ${l}` && ON_LINE.includes(b.stage)).map((b) => ({ no: b.no, lot: stageLot(b), stage: b.stage })),
-  ]));
+/** Milling batch plan (MIL-): a dried batch, or free paddy, booked onto a line; the output form closes it. */
+export default async function PlanBatch() {
+  const user = await requireUser();
+  const my = (await getLocale()) === "my";
+  const [t, sources, floor, open] = await Promise.all([
+    getTranslations("mill"), freeSources(sql, user.companyId, my), dryingOnFloor(user.companyId, my), openMilling(user.companyId, my),
+  ]);
   return (
-    <MillPage tab="production">
+    <MillPage>
       <Link href="/production" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("batch.all")}</Link>
       <header className="ml-top">
-        <div><h1>{t("plan.title")} <Hint text={`${t("plan.lead")} ${t("previewTitle")}`} /></h1></div>
+        <div><h1>{t("plan.title")} <Hint text={t("plan.lead")} /></h1></div>
       </header>
-      <MillingForm lots={paddyLots().filter((l) => l.moisture <= 14)} seq={NEXT_SEQ} recovery={RECOVERY_TARGET} bagKg={BAG_KG} queues={queues} />
+      <MillingForm sources={sources} dried={floor.filter((d) => d.dryKg)} open={open} recovery={RECOVERY_TARGET} bagKg={BAG_KG} now={localNow()} />
     </MillPage>
   );
 }

@@ -30,9 +30,52 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   bran in at set prices, rice carries the rest); a customer's milling fee is a
   sales invoice for SV-001 plus, when paid in kind, a stock adjustment
   credited to 4150. Products are found by the example codes in
-  `MILL_CODES` (lib/paddy.ts). Not built: drying, the batch board (still
-  sample data), customer paddy lots, landed cost on intake, quality,
-  machinery.
+  `MILL_CODES` (lib/paddy.ts).
+- **Customer paddy lots (rm0004), outside the ledger:** intake of a customer's
+  paddy saves a lot `CUS-YYYY-NNN` (`receiveCustomerPaddy`); it is milled in
+  parts through milling batches (below), `chargeTollFee` recording each run
+  with its fee documents; rice goes back in any number of parts
+  (`returnCustomerRice`). Waiting tins, rice owed back, status and unpaid fee
+  are worked out (`customerPaddy` in lib/paddy.ts), never stored.
+- **Drying and milling batches (rm0005), outside the ledger:** a drying batch
+  `DRY-YYYY-NNN` holds own paddy (kg) or a customer lot (tins) from load to
+  unload (`startDrying`, `finishDrying`); a milling batch `MIL-YYYY-NNN` is
+  planned on a line from a dried batch, whole, or from free paddy
+  (`planMilling`), and the output form closes it (`millPaddy` posts the
+  run referenced by the batch number; `chargeTollFee` for a customer's).
+  An open batch holds its paddy: what is free is worked out in
+  lib/mill-batches.ts, never stored. Drying is weights only: own paddy leaves
+  at its wet kg and cost; the dried kg is only the yield base. Times from
+  datetime-local inputs go to SQL as `${s}::text::timestamp at time zone
+  ${DISPLAY_TZ}`: without `::text` postgres.js reads the string as a Date in
+  the server's zone.
+- **Packing (rm0006, rm0007):** bag sizes are units fixed to kg (Bag 48 / 24 /
+  12 / 6 kg; 48 kg is the main rice bag; add a size on the Units page). A
+  packing lot `FG-YYYY-NNN` (`packRice`) bags rice from one milled batch of
+  the mill's own, never more than it still has loose. With empty bags
+  counted (packing items in pieces) it posts `postPacking`: rice and bags
+  out at FIFO cost, the rice back in carrying both. Without, nothing posts
+  and the lot is a record only (document_id empty).
+- **Records:** `/production` lists milling batches (`/production/[no]` is
+  one batch); intake, drying and packing have lists at
+  `/production/<stage>/history`, the forms stay at `/production/<stage>`.
+  All from lib/mill-batches.ts. The factory view (`/`) reads the same
+  records through lib/factory.ts and reloads them every minute; nothing on
+  it is sample data. Its dispatch shows buyers' rice still to deliver
+  (v_order_outstanding) and today's deliveries beside customers' rice owed
+  back; its rice store splits the rice into ours free, ours ordered, and
+  customers' (never in our stock). The dispatch yard on the photo
+  (components/dispatch-yard.tsx) draws those figures as sacks, 48 kg each:
+  gold band ordered, blue band customers', outline ordered but not in stock;
+  they drop in and slide out as the records change. Not built: polishing, QC, dispatch as stages;
+  correcting a wrong lot, hand-back, closed batch or packing lot; landed
+  cost on intake; machinery; meter or scale readings.
+- **Look (owner, 2026-12-18):** every mill screen but the factory view is the
+  plain ERP, black and white (production.css, last section); only the
+  factory view keeps the photo and glass.
+- **Menu (owner, 2026-12-18):** the retail add-ons (offers, members, gift
+  cards, shift close) and HR & Payroll are hidden (`MILL_HIDES` in
+  lib/nav-tree.ts); their pages still open by address.
 - A category marked Not for sale (`purchase_only`) holds no stock (0268):
   paddy and packing must not be in one.
 

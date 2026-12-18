@@ -186,7 +186,8 @@ export async function scaffoldCompany(input: SetupInput) {
     // Kilograms, decimals allowed, and stock is only ever kept in them.
     // Farmers and agents count paddy in baskets (တင်း) and rice goes out in
     // bags, so both start here; how many kg each holds is set per product
-    // (a variety's basket, a product's bag size). A pound is fixed.
+    // (a variety's basket, a product's bag). A pound is fixed, and so are the
+    // bags rice is packed in, 6 to 48 kg (rm0006); empty bags count in pieces.
     // The Phone ERP's Apple / retail catalogue and activation seeds are not run.
     const [kg] = await tx`
       insert into uom (company_id, code, name, name_my, whole_numbers)
@@ -195,7 +196,12 @@ export async function scaffoldCompany(input: SetupInput) {
       insert into uom (company_id, code, name, name_my, whole_numbers, ref_uom_id, ref_qty) values
         (${co.id}, 'TIN', 'Basket', 'တင်း', false, null, null),
         (${co.id}, 'BAG', 'Bag', 'အိတ်', true, null, null),
-        (${co.id}, 'LB', 'Pound', 'ပေါင်', false, ${kg.id}, 0.45359237)`;
+        (${co.id}, 'LB', 'Pound', 'ပေါင်', false, ${kg.id}, 0.45359237),
+        (${co.id}, 'BAG48', 'Bag 48 kg', '၄၈ ကီလို အိတ်', true, ${kg.id}, 48),
+        (${co.id}, 'BAG24', 'Bag 24 kg', '၂၄ ကီလို အိတ်', true, ${kg.id}, 24),
+        (${co.id}, 'BAG12', 'Bag 12 kg', '၁၂ ကီလို အိတ်', true, ${kg.id}, 12),
+        (${co.id}, 'BAG6', 'Bag 6 kg', '၆ ကီလို အိတ်', true, ${kg.id}, 6),
+        (${co.id}, 'PC', 'Piece', 'ခု', true, null, null)`;
     // Fixed-asset categories, each paired with its three accounts (migration 0156).
     await tx`select fn_fa_seed_categories(${co.id})`;
     // Office things bought on credit: Office & expenses → 6331, stationery → 6313 (0264/0266).

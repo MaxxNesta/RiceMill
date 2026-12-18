@@ -12,7 +12,7 @@ export default async function TollFeeSettings() {
   const user = await requirePermission("settings.manage");
   const [t, rule] = await Promise.all([getTranslations("mill"), tollRule(user.companyId)]);
   return (
-    <MillPage tab="production">
+    <MillPage>
       <Link href="/production/output" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("out.title")}</Link>
       <header className="ml-top">
         <div><h1>{t("fee.title")} <Hint text={t("fee.lead")} /></h1></div>

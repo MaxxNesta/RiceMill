@@ -17,7 +17,7 @@ import { overdue as overdueOpen } from "@/lib/section-hub";
 import { SalesProfitChart, PhonesWeeks } from "@/components/dashboard-charts";
 import { getLocale, getTranslations } from "next-intl/server";
 import { FactoryView } from "@/components/factory-view";
-import { factoryStations, factoryFigures, factoryLive, namedDays } from "@/lib/production-preview";
+import { factoryData, namedDays } from "@/lib/factory";
 
 const date0 = (locale: string) => new Date().toLocaleDateString(locale, { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Yangon" });
 
@@ -80,15 +80,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
   // The whole-business view is the owner's and manager's; everyone else
   // starts on the overview of their own work, carrying any refusal with them.
   if (!seesMainDashboard(user) || (user.seat && user.seat !== "package")) redirect(`${homeFor(user)}${denied ? `?denied=${encodeURIComponent(denied)}` : ""}`);
-  // The mill as a picture (2026-12-17, PREVIEW on sample data): its photo with a marker per
+  // The mill as a picture (2026-12-17; real records since 2026-12-18): its photo with a marker per
   // station. "Basic" (?view=basic) is the dashboard below. shortcut: the choice lives in the
-  // address, not per user yet; remember it per user when this leaves preview.
+  // address, not per user yet; remember it per user later.
   if (sp.view !== "basic") {
     const co = await getCompany();
-    const live = factoryLive();
+    const data = await factoryData(user.companyId, dateLocale === "my-MM");
     return <FactoryView mill={String(co?.name ?? "Rice Mill")} date={date0(dateLocale)}
-      stations={factoryStations()} f={factoryFigures()} live={live} station={sp.station}
-      days={namedDays(live.bags, dateLocale)} />;
+      data={data} station={sp.station} days={namedDays(data.bags, dateLocale)} />;
   }
   // Starter keeps the dashboard but not the accounting checks (lib/plans.ts).
   const company = await getCompany();

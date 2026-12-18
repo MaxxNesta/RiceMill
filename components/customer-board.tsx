@@ -3,19 +3,17 @@
 import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowUpRight, Check, Search } from "lucide-react";
+import { Check, Search } from "lucide-react";
 import { Hint, Num } from "@/components/production-bits";
+import { PostStatus, usePost } from "@/components/stage-forms";
+import { returnCustomerRice } from "@/lib/actions";
+import { BACK_KEYS, type BackKey } from "@/lib/toll-rules";
+import type { CustomerPaddy } from "@/lib/paddy";
 
 /** The road a customer's paddy takes, in order: each step is a filter. */
-const STATUSES = ["received", "pending", "inProduction", "produced", "partReturned", "fullyReturned", "completed"] as const;
+const STATUSES = ["received", "pending", "produced", "partReturned", "fullyReturned", "completed"] as const;
 /** Steps where the mill owes something (rice or a settled fee) are the ones to act on. */
 const TONE: Record<string, string> = { produced: " hot", partReturned: " hot", fullyReturned: " hot", completed: " done" };
-
-export type CustomerRow = {
-  name: string; status: string; received: number; milled: number; inStore: number;
-  riceDueKg: number; riceReturnedKg: number; feeDue: number; feePaid: number;
-  batches: { no: string; lot: { kind: string; no: string }; stage: string; tins: number; variety: string }[];
-};
 
 /** One thing the mill owes back: the open part as a big figure, the bar filled for what is settled. */
 function Meter({ label, done, open, unit, doneText }: { label: string; done: number; open: number; unit: string; doneText: string }) {
@@ -32,27 +30,72 @@ function Meter({ label, done, open, unit, doneText }: { label: string; done: num
   );
 }
 
+/** Rice handed back today: bags and loose kg of each product still owed; any part, never more than is owed. */
+function HandBack({ cust, bagKg }: { cust: CustomerPaddy; bagKg: Record<BackKey, number> }) {
+  const t = useTranslations("mill");
+  const owed = BACK_KEYS.filter((k) => cust.due[k] > 0);
+  const empty = () => Object.fromEntries(BACK_KEYS.map((k) => [k, { bags: 0, loose: 0 }])) as Record<BackKey, { bags: number; loose: number }>;
+  const [rows, setRows] = useState(empty);
+  const post = usePost();
+  const kg = Object.fromEntries(BACK_KEYS.map((k) => [k, rows[k].bags * bagKg[k] + rows[k].loose])) as Record<BackKey, number>;
+  const over = owed.some((k) => kg[k] > cust.due[k] + 1e-9);
+  const total = BACK_KEYS.reduce((s, k) => s + kg[k], 0);
+  const set = (k: BackKey, f: "bags" | "loose", n: number) => setRows({ ...rows, [k]: { ...rows[k], [f]: n } });
+  const n = (v: number) => Math.round(v).toLocaleString("en-US");
+  const done = post.result && "ok" in post.result;
+
+  return (
+    <form className="ml-handback" onSubmit={(e) => {
+      e.preventDefault();
+      if (total > 0 && !over) post.run(async () => { const r = await returnCustomerRice({ key: post.key, customerId: cust.id, kg }); if ("ok" in r) setRows(empty()); return r; });
+    }}>
+      <h3 className="ml-sec">{t("cust.handBack")}</h3>
+      <table className="ml-count-grid">
+        <thead><tr><th /><th>{t("out.bags")}</th><th>{t("out.loose")}</th><th>{t("unit.kg")}</th></tr></thead>
+        <tbody>
+          {owed.map((k) => (
+            <tr key={k}>
+              <th scope="row">{t(`pname.${k}`)}<small className="ml-bagkg">{t("cust.owedKg", { n: n(cust.due[k]) })}</small></th>
+              <td><input type="number" min="0" disabled={!bagKg[k]} aria-label={`${t(`pname.${k}`)}: ${t("out.bags")}`} value={rows[k].bags} onChange={(e) => set(k, "bags", Number(e.target.value) || 0)} /></td>
+              <td><input type="number" min="0" aria-label={`${t(`pname.${k}`)}: ${t("out.loose")}`} value={rows[k].loose} onChange={(e) => set(k, "loose", Number(e.target.value) || 0)} /></td>
+              <td className={`ml-count-kg${kg[k] > cust.due[k] + 1e-9 ? " ml-err" : ""}`}>{n(kg[k])}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="ml-form-foot">
+        <button type="submit" className="ml-btn" disabled={total <= 0 || over || post.pending}>{t("cust.handBack")}</button>
+        {done && !post.pending ? <span role="status" className="ml-quiet">{t("cust.handedBack")}</span> : <PostStatus post={post} />}
+      </div>
+    </form>
+  );
+}
+
 /**
  * Customer paddy as one board: filter by where the paddy is, find a name,
- * pick a customer to see what is still owed and the batches behind it.
+ * pick a customer to see what is still owed, their lots, and hand rice back.
  */
-export function CustomerBoard({ customers }: { customers: CustomerRow[] }) {
+export function CustomerBoard({ customers, bagKg }: { customers: CustomerPaddy[]; bagKg: Record<BackKey, number> }) {
   const t = useTranslations("mill");
   const [status, setStatus] = useState("all");
   const [q, setQ] = useState("");
   // A total tile, when picked, keeps only the customers it counts and shows that figure on each row.
   const [focus, setFocus] = useState<null | "inStore" | "riceDueKg" | "feeDue">(null);
-  const [sel, setSel] = useState(customers.find((c) => c.riceDueKg > 0 || c.feeDue > 0)?.name ?? customers[0]?.name);
+  const [sel, setSel] = useState(customers.find((c) => c.riceDueKg > 0 || c.feeDue > 0)?.id ?? customers[0]?.id);
   const n = (v: number) => Math.round(v).toLocaleString("en-US");
   const matched = customers.filter((c) => (status === "all" || c.status === status) && c.name.includes(q.trim()));
   const shown = focus ? matched.filter((c) => c[focus] > 0) : matched;
-  const cur = shown.find((c) => c.name === sel) ?? shown[0];
+  const cur = shown.find((c) => c.id === sel) ?? shown[0];
   const sum = (k: "inStore" | "riceDueKg" | "feeDue" | "milled" | "riceReturnedKg" | "feePaid") => matched.reduce((s, c) => s + c[k], 0);
   const TOTALS = [
     { k: "inStore", label: t("cust.held"), unit: t("unit.tins"), done: sum("milled") },
     { k: "riceDueKg", label: t("cust.toReturn"), unit: t("unit.kg"), done: sum("riceReturnedKg") },
     { k: "feeDue", label: t("cust.owed"), unit: t("unit.mmk"), done: sum("feePaid") },
   ] as const;
+
+  if (customers.length === 0) return (
+    <p className="ml-quiet">{t("cust.empty")} <Link href="/production/intake" className="ml-rule-link">{t("in.title")}</Link></p>
+  );
 
   return (
     <>
@@ -94,8 +137,8 @@ export function CustomerBoard({ customers }: { customers: CustomerRow[] }) {
           {shown.length === 0 ? <p className="ml-quiet">{t("cust.none")}</p> : (
             <ul>
               {shown.map((c) => (
-                <li key={c.name}>
-                  <button type="button" className={c.name === cur?.name ? "on" : ""} aria-pressed={c.name === cur?.name} onClick={() => setSel(c.name)}>
+                <li key={c.id}>
+                  <button type="button" className={c.id === cur?.id ? "on" : ""} aria-pressed={c.id === cur?.id} onClick={() => setSel(c.id)}>
                     <span className="ml-cl-who">
                       <b>{c.name}</b>
                       <span className={`ml-stage${TONE[c.status] ?? ""}`}>{t(`cust.status.${c.status}`)}</span>
@@ -130,26 +173,27 @@ export function CustomerBoard({ customers }: { customers: CustomerRow[] }) {
                   doneText={cur.feeDue > 0 ? `${t("cust.owedN", { n: n(cur.feeDue) })}, ${t("cust.paid", { n: n(cur.feePaid) })}` : t("cust.paid", { n: n(cur.feePaid) })} />
               </div>
 
-              <h3 className="ml-sec">{t("cust.batches")}</h3>
-              {cur.batches.length === 0 ? <p className="ml-quiet">{t("cust.noBatches")}</p> : (
+              {cur.riceDueKg > 0 && <HandBack key={cur.id} cust={cur} bagKg={bagKg} />}
+
+              <h3 className="ml-sec">{t("cust.lots")}</h3>
+              {cur.lots.length === 0 ? <p className="ml-quiet">{t("cust.noLots")}</p> : (
                 <ul className="ml-cd-batches">
-                  {cur.batches.map((b) => (
-                    <li key={b.no}>
-                      <Link href={`/production/${b.no}`} className={`k-${b.lot.kind}`}>
-                        <b>{b.lot.no}</b>
-                        <span>{b.variety}, {n(b.tins)} {t("unit.tins")}</span>
-                        <span className="ml-cd-stage">{t(`stage.${b.stage}`)}</span>
-                        <ArrowUpRight size={15} aria-hidden="true" />
-                      </Link>
+                  {cur.lots.map((l) => (
+                    <li key={l.id}>
+                      <div className="k-cus">
+                        <b>{l.no}</b>
+                        <span>{l.variety}, {n(l.tins)} {t("unit.tins")}</span>
+                        <span className="ml-cd-stage">{l.tinsLeft > 0 ? t("cust.lotWaiting", { left: n(l.tinsLeft), tins: n(l.tins) }) : t("cust.lotMilled")}</span>
+                      </div>
                     </li>
                   ))}
                 </ul>
               )}
 
-              {(cur.riceDueKg > 0 || cur.feeDue > 0) && (
+              {(cur.inStore > 0 || cur.feeDue > 0) && (
                 <div className="ml-cd-acts">
-                  {cur.riceDueKg > 0 && <Link href="/sales/deliver" className="ml-btn">{t("cust.giveBack", { n: n(cur.riceDueKg) })}</Link>}
-                  {cur.feeDue > 0 && <Link href="/sales/invoices" className="ml-btn ghost">{t("cust.takeFee", { n: n(cur.feeDue) })}</Link>}
+                  {cur.inStore > 0 && <Link href="/production/output" className="ml-btn ghost">{t("out.title")}</Link>}
+                  {cur.feeDue > 0 && <Link href="/finance/cash-receipt" className="ml-btn ghost">{t("cust.takeFee", { n: n(cur.feeDue) })}</Link>}
                 </div>
               )}
             </>

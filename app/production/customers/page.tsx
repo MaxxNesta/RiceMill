@@ -1,24 +1,24 @@
-import { useTranslations } from "next-intl";
-import { BATCHES, CUSTOMERS, stageLot } from "@/lib/production-preview";
+import { getLocale, getTranslations } from "next-intl/server";
+import { requireUser } from "@/lib/auth";
+import { customerPaddy, millMasters } from "@/lib/paddy";
 import { MillPage, Hint } from "@/components/production-bits";
-import { CustomerBoard, type CustomerRow } from "@/components/customer-board";
+import { CustomerBoard } from "@/components/customer-board";
 
-/** Customers' paddy held for milling: what each customer is still owed, apart from the mill's own stock. PREVIEW on sample data. */
-export default function CustomerPaddy() {
-  const t = useTranslations("mill");
-  const customers: CustomerRow[] = CUSTOMERS.map((c) => ({
-    ...c,
-    batches: BATCHES.filter((b) => b.customer === c.name)
-      .map((b) => ({ no: b.no, lot: stageLot(b), stage: b.stage, tins: b.tins, variety: b.variety })),
-  }));
+/** Customers' paddy held for milling: what each customer brought, what is milled, and the rice and fee still owed. */
+export default async function CustomerPaddyPage() {
+  const user = await requireUser();
+  const my = (await getLocale()) === "my";
+  const [t, customers, m] = await Promise.all([getTranslations("mill"), customerPaddy(user.companyId, my), millMasters(user.companyId, my)]);
+  const bag = (k: keyof typeof m.products) => m.products[k]?.bagKg ?? 0;
   return (
-    <MillPage tab="customers">
+    <MillPage>
       <header className="ml-top">
         <div>
-          <h1>{t("cust.title")} <Hint text={`${t("cust.lead")} ${t("previewTitle")}`} /></h1>
+          <h1>{t("cust.title")} <Hint text={t("cust.lead")} /></h1>
         </div>
       </header>
-      <CustomerBoard customers={customers} />
+      <CustomerBoard customers={customers}
+        bagKg={{ headA: bag("headA"), headB: bag("headB"), brokenA: bag("brokenA"), brokenB: bag("brokenB"), bran: bag("bran") }} />
     </MillPage>
   );
 }

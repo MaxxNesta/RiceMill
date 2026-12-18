@@ -63,27 +63,31 @@ await sql.begin(async (tx) => {
     ["PD", "001", "Paddy - Paw San", "စပါး - ပေါ်ဆန်း", true, "TIN", 20.9, null],
     ["PD", "002", "Paddy - Manawthukha", "စပါး - မနောသုခ", true, "TIN", 20.4, null],
     ["PD", "003", "Paddy - Shwebo", "စပါး - ရွှေဘို", true, "TIN", 20.6, null],
-    ["RC", "001", "White rice A", "ဆန်ဖြူ A", true, "BAG", 50, 2800],
-    ["RC", "002", "White rice B", "ဆန်ဖြူ B", true, "BAG", 50, 2400],
-    ["BP", "001", "Broken rice A1", "ဆန်ကွဲ A1", true, "BAG", 50, 1500],
-    ["BP", "002", "Broken rice B1", "ဆန်ကွဲ B1", true, "BAG", 50, 1200],
+    ["RC", "001", "White rice A", "ဆန်ဖြူ A", true, "BAG", 48, 2800],
+    ["RC", "002", "White rice B", "ဆန်ဖြူ B", true, "BAG", 48, 2400],
+    ["BP", "001", "Broken rice A1", "ဆန်ကွဲ A1", true, "BAG", 48, 1500],
+    ["BP", "002", "Broken rice B1", "ဆန်ကွဲ B1", true, "BAG", 48, 1200],
     ["BP", "003", "Fine bran", "ဖွဲနု", true, "BAG", 40, 600],
     ["BP", "004", "Husk", "စပါးခွံ", true, null, null, 60],
     ["PD", "004", "Paddy - Sin Thu Kha", "စပါး - ဆင်းသုခ", true, "TIN", 20.5, null],
     ["PD", "005", "Paddy - Ayeyar Min", "စပါး - ဧရာမင်း", true, "TIN", 20.6, null],
     ["PD", "006", "Paddy - Emata", "စပါး - ဧည့်မထ", true, "TIN", 20.4, null],
-    ["RC", "003", "Paw San Hmwe rice", "ပေါ်ဆန်းမွှေး ဆန်", true, "BAG", 50, 4200],
-    ["RC", "004", "Shwebo Paw San rice", "ရွှေဘို ပေါ်ဆန်း ဆန်", true, "BAG", 50, 3600],
-    ["RC", "005", "Manawthukha rice", "မနောသုခ ဆန်", true, "BAG", 50, 2300],
-    ["RC", "006", "Sin Thu Kha rice", "ဆင်းသုခ ဆန်", true, "BAG", 50, 2200],
-    ["RC", "007", "Emata 25% broken (export)", "ဧည့်မထ ၂၅% (ပြည်ပ)", true, "BAG", 50, 2000],
+    ["RC", "003", "Paw San Hmwe rice", "ပေါ်ဆန်းမွှေး ဆန်", true, "BAG", 48, 4200],
+    ["RC", "004", "Shwebo Paw San rice", "ရွှေဘို ပေါ်ဆန်း ဆန်", true, "BAG", 48, 3600],
+    ["RC", "005", "Manawthukha rice", "မနောသုခ ဆန်", true, "BAG", 48, 2300],
+    ["RC", "006", "Sin Thu Kha rice", "ဆင်းသုခ ဆန်", true, "BAG", 48, 2200],
+    ["RC", "007", "Emata 25% broken (export)", "ဧည့်မထ ၂၅% (ပြည်ပ)", true, "BAG", 48, 2000],
     ["BP", "005", "Coarse bran", "ဖွဲကြမ်း", true, "BAG", 40, 300],
-    ["BP", "006", "Small broken rice", "ဆန်ကွဲနု", true, "BAG", 50, 900],
-    ["PK", "001", "Rice bag 50 kg", "ဆန်အိတ် ၅၀ ကီလို", true, null, null, null],
-    ["PK", "002", "Rice bag 25 kg", "ဆန်အိတ် ၂၅ ကီလို", true, null, null, null],
+    ["BP", "006", "Small broken rice", "ဆန်ကွဲနု", true, "BAG", 48, 900],
+    ["PK", "001", "Rice bag 48 kg", "ဆန်အိတ် ၄၈ ကီလို", true, null, null, null],
+    ["PK", "002", "Rice bag 24 kg", "ဆန်အိတ် ၂၄ ကီလို", true, null, null, null],
+    ["PK", "004", "Rice bag 12 kg", "ဆန်အိတ် ၁၂ ကီလို", true, null, null, null],
+    ["PK", "005", "Rice bag 6 kg", "ဆန်အိတ် ၆ ကီလို", true, null, null, null],
     ["PK", "003", "Bag sewing thread", "အိတ်ချုပ်ကြိုး", true, null, null, null],
     ["SV", "001", "Milling fee", "ကြိတ်ခ", false, null, null, null],
   ];
+  // Empty bags are counted in pieces (rm0006); the thread is weighed.
+  const emptyBag = (seg: string, serial: string) => seg === "PK" && serial !== "003";
   const [level] = await tx`select id from price_level where company_id = ${C} order by sort_order limit 1`;
   for (const [seg, serial, name, my, stocked, pack, factor, price] of items) {
     const [have] = await tx`select id from item where company_id = ${C} and item_group_id = ${gid[seg]} and serial = ${serial}`;
@@ -91,7 +95,7 @@ await sql.begin(async (tx) => {
     const [it] = await tx`
       insert into item (company_id, item_group_id, serial, code_is_manual, name, name_my, base_uom_id,
                         is_stocked, identity, valuation_method)
-      values (${C}, ${gid[seg]}, ${serial}, false, ${name}, ${my}, ${uom.KG}, ${stocked}, 'NONE', 'FIFO')
+      values (${C}, ${gid[seg]}, ${serial}, false, ${name}, ${my}, ${emptyBag(seg, serial) ? uom.PC : uom.KG}, ${stocked}, 'NONE', 'FIFO')
       returning id`;
     if (pack) await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${C}, ${it.id}, ${uom[pack]}, ${factor})`;
     if (price && level) {

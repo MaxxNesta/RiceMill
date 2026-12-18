@@ -7274,6 +7274,49 @@ export async function postMillingRun(input: MillingInput, outer?: TransactionSql
   });
 }
 
+/** Rice packed into bags (rm0006): a packing lot, e.g. FG-2026-001. */
+export type PackingInput = {
+  companyId: string;
+  locationId: string;
+  docDate: string;
+  /** The packing lot. */
+  reference: string;
+  memo?: string | null;
+  /** The rice packed, in kg. */
+  itemId: string;
+  kg: number;
+  /** The empty bags used up, in pieces; none when the mill does not stock them. */
+  bagItemId?: string | null;
+  bags: number;
+};
+
+/**
+ * Packing as one stock adjustment (owner, 2026-12-18): the loose rice and the
+ * empty bags leave at their FIFO cost, and the rice comes back in at the two
+ * together, so a packed bag carries its bag. Actual cost, nothing in between:
+ * the same rice, revalued, with the bags' value moved into it.
+ */
+export async function postPacking(input: PackingInput, outer?: TransactionSql) {
+  if (!(input.kg > 0) || !(input.bags > 0)) throw new Error("Packing needs the rice and the number of bags.");
+  const out = [{ itemId: input.itemId, qty: input.kg }, ...(input.bagItemId ? [{ itemId: input.bagItemId, qty: input.bags }] : [])];
+  return inTransaction(outer, async (tx) => {
+    let cost = 0;
+    for (const l of out) {
+      const [{ on_hand }] = await tx`select fn_qty_on_hand(${input.companyId}, ${l.itemId}, ${input.locationId}) as on_hand`;
+      if (Number(on_hand) < l.qty) {
+        const [i] = await tx`select code from item where id = ${l.itemId}`;
+        throw new Error(`Not enough ${i?.code ?? "stock"} to pack: ${Number(on_hand)} on hand, ${l.qty} needed.`);
+      }
+      cost += (await planFifoConsumption(tx, input.companyId, l.itemId, input.locationId, l.qty)).totalCost;
+    }
+    return _postStockAdjustment(tx, {
+      companyId: input.companyId, locationId: input.locationId, docDate: input.docDate,
+      reference: input.reference, memo: input.memo ?? `${input.reference} packing`,
+      lines: [...out.map((l) => ({ itemId: l.itemId, qty: -l.qty })), { itemId: input.itemId, qty: input.kg, unitCost: cost / input.kg }],
+    });
+  });
+}
+
 // =========================================================================
 // Stock transfers
 // =========================================================================

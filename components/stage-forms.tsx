@@ -1,27 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, X } from "lucide-react";
 import { Card, Hint, Num } from "@/components/production-bits";
 import { deduct, roundMoney, type PaddyRule } from "@/lib/paddy-rules";
 import { tollFee, type Keepable, type Settle, type TollRule } from "@/lib/toll-rules";
-import { chargeTollFee, millPaddy, receivePaddy, type MillResult } from "@/lib/actions";
+import {
+  cancelMillBatch, chargeTollFee, finishDrying, millPaddy, packRice, planMilling, receiveCustomerPaddy, receivePaddy, startDrying,
+  type BatchSource, type MillResult, type MillSaved,
+} from "@/lib/actions";
 import type { PaddyVariety, Party } from "@/lib/paddy";
+import type { DryingRow, EmptyBag, MillingRow, PackSize, Packable, Source } from "@/lib/mill-batches";
 
 /**
  * The stage forms staff fill in on the floor: only what a scale, a meter or a
  * count shows; the panel beside each form works out weights, yields and
- * costs. Intake and output post real documents; drying and milling are
- * still previews.
+ * costs. Intake and output post real documents; a customer's paddy lot, a
+ * drying batch and a planned milling batch are records outside the books,
+ * and the milling batch posts when its output is recorded.
  */
 
 /** Paddy is dried to, and bought at, this moisture. */
 const DRY_TO = 14;
 const nf = (v: number) => Math.round(v).toLocaleString("en-US");
 
-export type PaddyLot = { no: string; owner: string | null; variety: string; kg: number; moisture: number; costPerKg: number };
 
 /** A number field with its unit inside; empty reads as 0. */
 export function NumField({ label, value, onChange, unit, step = 1, wide = false }: {
@@ -34,24 +38,38 @@ export function NumField({ label, value, onChange, unit, step = 1, wide = false 
   );
 }
 
-/** Pick lots of one owner: once one is ticked, the other owner's lots are greyed out. */
-function LotPicker({ lots, picked, setPicked, empty }: { lots: PaddyLot[]; picked: string[]; setPicked: (p: string[]) => void; empty: string }) {
+const r2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * A paddy amount typed in kg or in tins (the switch beside the label), held
+ * in kg, with the other unit shown under it. Never more than max: what is in
+ * stock, waiting, or in the lots picked.
+ */
+export function PaddyQty({ label, kg, onKg, kgPerTin, max }: {
+  label: string; kg: number; onKg: (kg: number) => void; kgPerTin: number; max?: number;
+}) {
   const t = useTranslations("mill");
-  const owner = lots.find((l) => picked.includes(l.no))?.owner;
-  if (lots.length === 0) return <p className="ml-quiet">{empty}</p>;
+  const id = useId();
+  const [unit, setUnit] = useState<"kg" | "tins">("kg");
+  const per = kgPerTin > 0 ? kgPerTin : 1;
+  const toShown = (k: number) => r2(unit === "kg" ? k : k / per);
+  const set = (v: number) => { const k = unit === "kg" ? v : v * per; onKg(r2(max === undefined ? k : Math.min(k, max))); };
   return (
-    <div className="ml-pick">
-      {lots.map((l) => {
-        const on = picked.includes(l.no), off = picked.length > 0 && !on && l.owner !== owner;
-        return (
-          <label key={l.no} className={`k-${l.no.slice(0, 3).toLowerCase()}`}>
-            <input type="checkbox" checked={on} disabled={off} onChange={() => setPicked(on ? picked.filter((p) => p !== l.no) : [...picked, l.no])} />
-            <b>{l.no}</b>
-            <span>{l.variety}, {l.owner ?? t("ownPaddy")}</span>
-            <span className="ml-pick-fig">{nf(l.kg)} {t("unit.kg")}, {l.moisture}%</span>
-          </label>
-        );
-      })}
+    <div className="ml-field ml-qty">
+      <span className="ml-qty-head">
+        <label htmlFor={id}>{label}</label>
+        <span className="ml-unit-pick" role="group" aria-label={label}>
+          {(["kg", "tins"] as const).map((u) => (
+            <button key={u} type="button" aria-pressed={unit === u} onClick={() => setUnit(u)}>{t(`unit.${u}`)}</button>
+          ))}
+        </span>
+      </span>
+      <span className="ml-input-unit">
+        <input id={id} type="number" min="0" step="any" max={max === undefined ? undefined : toShown(max)} value={toShown(kg)}
+          onChange={(e) => set(Number(e.target.value) || 0)} /><i>{t(`unit.${unit}`)}</i>
+      </span>
+      <small>{unit === "kg" ? t("qty.asTins", { n: r2(kg / per) }) : t("qty.asKg", { n: Math.round(kg).toLocaleString("en-US") })}
+        {max !== undefined && <>, {t("qty.max", { n: unit === "kg" ? Math.round(max).toLocaleString("en-US") : r2(max / per), unit: t(`unit.${unit}`) })}</>}</small>
     </div>
   );
 }
@@ -87,11 +105,14 @@ export function IntakeForm({ suppliers, customers, varieties, rule }: {
   const { waterKg: wet, dirtKg: dirt, payableKg: payable, priceCut, over } = deduct(rule, net, moisture, impurity);
   const owed = roundMoney(rule, (payable * price * (1 - priceCut / 100)) / perTin);
   const autoBay = !own ? "toll" : moisture > rule.target ? "wet" : "dry";
-  const submit = () => post.run(() => receivePaddy({ key: post.key, supplierId, itemId: v.id, mode, gross, tare, tins, moisture, impurity, price }));
+  const submit = () => post.run(() => own
+    ? receivePaddy({ key: post.key, supplierId, itemId: v.id, mode, gross, tare, tins, moisture, impurity, price })
+    : receiveCustomerPaddy({ key: post.key, customerId, itemId: v.id, mode, gross, tare, tins, moisture, impurity }));
+  const ready = net > 0 && (own ? owed > 0 : !!customerId);
 
   return (
     <div className="ml-plan">
-      <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (own) submit(); }}>
+      <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
         <fieldset className="ml-choice">
           <legend>{t("plan.whose")}</legend>
           <div className="ml-switch">
@@ -139,8 +160,8 @@ export function IntakeForm({ suppliers, customers, varieties, rule }: {
           </label>
         </div>
         <div className="ml-form-foot">
-          <button type="submit" className="ml-btn" disabled={!own || post.pending || net <= 0 || owed <= 0}>{t("in.title")}</button>
-          {own ? <PostStatus post={post} /> : <Hint text={t("in.custNotPosted")} />}
+          <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{own ? t("in.title") : t("in.custSubmit")}</button>
+          <PostStatus post={post} />
         </div>
       </form>
 
@@ -162,132 +183,214 @@ export function IntakeForm({ suppliers, customers, varieties, rule }: {
             </> : <div><span>{t("in.payable")}</span><small>{t("in.tollNote")}</small></div>}
           </div>
         </Card>
-        {own && <Card title={t("form.posts")}>
-          <PostResult post={post} what={t("in.posts", { kg: nf(net), mmk: nf(owed) })} />
-        </Card>}
+        <Card title={t("form.posts")}>
+          <PostResult post={post} what={own ? t("in.posts", { kg: nf(net), mmk: nf(owed) }) : t("in.postsCust")} />
+        </Card>
       </aside>
     </div>
+  );
+}
+
+/* ---------------------------------------------------------- sources -- */
+
+/** A pick of where paddy comes from: dried batches, the mill's own by variety, customer lots, each with what is free. */
+type Pick = { key: string; title: string; sub: string; own: boolean; kgPerTin: number; maxKg: number; whole?: boolean };
+
+function sourcePicks(t: ReturnType<typeof useTranslations>, sources: Source[], dried: DryingRow[] = []): Pick[] {
+  return [
+    ...dried.filter((d) => d.dryKg).map((d): Pick => ({ key: `dry:${d.id}`, title: d.no, own: d.own, kgPerTin: d.kgPerTin, maxKg: d.kg, whole: true,
+      sub: `${d.own ? `${d.variety}, ${t("ownPaddy")}` : `${d.label}, ${d.variety}`}: ${t("src.dried", { kg: nf(d.dryKg!), m: d.moistureOut ?? 0 })}` })),
+    ...sources.map((s): Pick => s.own
+      ? { key: `own:${s.itemId}`, title: s.variety, own: true, kgPerTin: s.kgPerTin, maxKg: s.freeKg, sub: `${t("ownPaddy")}: ${t("src.free", { n: nf(s.freeKg) })}` }
+      : { key: `lot:${s.lotId}`, title: s.lotNo, own: false, kgPerTin: s.kgPerTin, maxKg: s.freeTins * s.kgPerTin,
+          sub: `${s.customer}, ${s.variety}: ${t("src.freeTins", { n: r2(s.freeTins) })}` }),
+  ];
+}
+
+/** The pick as the server takes it: kg for the mill's own, tins for a customer lot, a dried batch whole. */
+function sourceOf(p: Pick, kg: number): { dryingId: string } | BatchSource {
+  const [kind, id] = p.key.split(":");
+  if (kind === "dry") return { dryingId: id };
+  return kind === "own" ? { itemId: id, kg } : { lotId: id, tins: r2(kg / p.kgPerTin) };
+}
+
+function SourcePicker({ picks, cur, onPick, legend, empty }: { picks: Pick[]; cur?: Pick; onPick: (p: Pick) => void; legend: string; empty: React.ReactNode }) {
+  if (picks.length === 0) return <p className="ml-quiet">{empty}</p>;
+  return (
+    <fieldset className="ml-choice ml-choice-sm">
+      <legend>{legend}</legend>
+      <div className="ml-switch ml-col">
+        {picks.map((p) => (
+          <label key={p.key} className={p.key.startsWith("dry") ? "k-dry" : p.own ? "" : "k-cus"}>
+            <input type="radio" checked={cur?.key === p.key} onChange={() => onPick(p)} /><b>{p.title}</b><span>{p.sub}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
 /* ------------------------------------------------------------------ DRY -- */
 
-export function DryingForm({ lots, dryers, seq }: { lots: PaddyLot[]; dryers: string[]; seq: string }) {
+export function DryingForm({ sources, floor, dryers, now }: { sources: Source[]; floor: DryingRow[]; dryers: string[]; now: string }) {
   const t = useTranslations("mill");
-  const [picked, setPicked] = useState<string[]>(lots[0] ? [lots[0].no] : []);
-  const [finalM, setFinalM] = useState(DRY_TO);
-  const [finalKg, setFinalKg] = useState(0);
-  const [husk, setHusk] = useState(0);
-  const sel = lots.filter((l) => picked.includes(l.no));
-  const inKg = sel.reduce((s, l) => s + l.kg, 0);
-  const inM = inKg ? sel.reduce((s, l) => s + l.kg * l.moisture, 0) / inKg : 0;
-  // Water leaves, dry matter stays: the weight the moisture alone explains.
-  const expected = inKg * (100 - inM) / (100 - finalM);
-  const out = finalKg || expected;
-  const extra = expected - out;
-  const cost = sel.reduce((s, l) => s + l.kg * l.costPerKg, 0);
-  const toll = sel.length > 0 && sel[0].owner !== null;
+  const picks = sourcePicks(t, sources);
+  const [key, setKey] = useState(picks[0]?.key ?? "");
+  const cur = picks.find((p) => p.key === key) ?? picks[0];
+  // null: all that is free, so the amount follows the stock until someone types one.
+  const [kg, setKg] = useState<number | null>(null);
+  const [dryer, setDryer] = useState(dryers[0] ?? "");
+  const [moisture, setMoisture] = useState(18);
+  const [start, setStart] = useState(now);
+  const post = usePost();
+  const pick = (p: Pick) => { setKey(p.key); setKg(null); };
+  const amount = cur ? Math.min(kg ?? cur.maxKg, cur.maxKg) : 0;
+  const ready = !!cur && amount > 0 && !!dryer && !!start;
+  const submit = () => post.run(() => startDrying({ key: post.key, source: sourceOf(cur!, amount) as BatchSource, dryer, moistureIn: moisture, startedAt: start }));
 
   return (
     <div className="ml-plan">
-      <form className="ml-form mcard" onSubmit={(e) => e.preventDefault()}>
-        <fieldset className="ml-plain">
-          <legend>{t("dr.lots")} <Hint text={t("form.oneOwner")} /></legend>
-          <LotPicker lots={lots} picked={picked} setPicked={setPicked} empty={t("dr.noLots")} />
-        </fieldset>
-        <div className="ml-fields">
-          <label className="ml-field">{t("dr.unit")}<select>{dryers.map((d) => <option key={d}>{d}</option>)}</select></label>
-          <label className="ml-field">{t("dr.start")}<input type="datetime-local" defaultValue="2026-12-17T11:35" /></label>
-          <label className="ml-field">{t("dr.end")}<input type="datetime-local" defaultValue="2026-12-17T14:05" /></label>
-          <NumField label={t("dr.finalM")} value={finalM} onChange={setFinalM} unit="%" step={0.1} />
-          <label className="ml-field">{t("dr.finalKg")}
-            <span className="ml-input-unit"><input type="number" min="0" value={finalKg || ""} placeholder={nf(expected)} onChange={(e) => setFinalKg(Number(e.target.value) || 0)} /><i>{t("unit.kg")}</i></span>
-          </label>
-          <NumField label={t("dr.fuel")} value={husk} onChange={setHusk} unit={t("unit.kg")} />
+      <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
+        <SourcePicker picks={picks} cur={cur} onPick={pick} legend={t("dr.source")}
+          empty={<>{t("dr.noSource")} <Link href="/production/intake" className="ml-rule-link">{t("in.title")}</Link></>} />
+        {cur && <div className="ml-fields">
+          <PaddyQty label={t("dr.amount")} kg={amount} onKg={setKg} kgPerTin={cur.kgPerTin} max={cur.maxKg} />
+          <label className="ml-field">{t("dr.unit")}<select value={dryer} onChange={(e) => setDryer(e.target.value)}>{dryers.map((d) => <option key={d}>{d}</option>)}</select></label>
+          <NumField label={t("dr.moistureIn")} value={moisture} onChange={setMoisture} unit="%" step={0.1} />
+          <label className="ml-field">{t("dr.start")}<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
+        </div>}
+        <div className="ml-form-foot">
+          <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{t("dr.startSubmit")}</button>
+          <PostStatus post={post} />
         </div>
-        <div className="ml-form-foot"><button type="submit" className="ml-btn" disabled>{t("dr.submit")}</button><Hint text={t("plan.nothingSaved")} /></div>
+        <PostResult post={post} what="" href={null} />
       </form>
 
       <aside className="ml-plan-side ml-one">
-        <Card title={t("form.auto")}>
-          <div className="ml-est">
-            <div><span>{t("dr.in")}</span><b><Num v={inKg} unit={t("unit.kg")} /></b><small>{t("dr.atM", { m: inM.toFixed(1) })}</small></div>
-            <div className="big"><span>{t("dr.shrink")}</span><b><Num v={inKg - out} unit={t("unit.kg")} /></b>
-              <small>{inKg ? t("dr.shrinkPct", { pct: (((inKg - out) / inKg) * 100).toFixed(1) }) : ""}</small></div>
-            {finalKg > 0 && Math.abs(extra) > inKg * 0.005 && (
-              <div><small className="warn">{extra > 0 ? t("dr.extra", { kg: nf(extra) }) : t("dr.less", { kg: nf(-extra) })}</small></div>
-            )}
-            {toll ? <div><small>{t("dr.toll")}</small></div> : cost > 0 && (
-              <div><span>{t("dr.cost")}</span><b><Num v={cost / out} unit={t("unit.mmk")} /></b>
-                <small>{t("dr.costSub", { from: nf(cost / inKg) })}</small></div>
-            )}
-          </div>
-        </Card>
-        <Card title={t("form.opens")}>
-          <p className="ml-lot1 k-dry"><b>DRY-{seq}</b><span>{t("lot.dry")}, {t("bay.dry")}</span></p>
+        <Card title={t("dr.onFloor")}>
+          {floor.length === 0 ? <p className="ml-quiet">{t("dr.none")}</p> : (
+            <ul className="ml-floor">{floor.map((d) => <DryerRow key={d.id} d={d} now={now} />)}</ul>
+          )}
         </Card>
       </aside>
     </div>
   );
 }
 
+/** One load on the floor: unload it (final moisture and weight), or cancel it while nothing is milled from it. */
+function DryerRow({ d, now }: { d: DryingRow; now: string }) {
+  const t = useTranslations("mill");
+  const [end, setEnd] = useState(now);
+  const [m, setM] = useState(DRY_TO);
+  // Water leaves, dry matter stays: the weight the moisture alone explains.
+  const expected = d.kg * (100 - d.moistureIn) / (100 - m);
+  const [kg, setKg] = useState(0);
+  const [fuel, setFuel] = useState(0);
+  const post = usePost();
+  const out = kg || Math.round(expected);
+  const what = `${d.own ? `${d.variety}, ${t("ownPaddy")}` : `${d.label}, ${d.variety}`}`;
+  return (
+    <li className="k-dry">
+      <p className="ml-floor-head"><b>{d.no}</b><span>{what}</span>
+        <CancelBatch kind="drying" id={d.id} /></p>
+      <p className="ml-quiet">{nf(d.kg)} {t("unit.kg")}, {d.moistureIn}% · {t("dr.since", { dryer: d.dryer, t: d.startedAt.slice(5) })}</p>
+      {d.dryKg ? (
+        <p className="ml-floor-done">{t("dr.driedTo", { kg: nf(d.dryKg), m: d.moistureOut ?? 0 })}
+          <small>{t("dr.shrinkPct", { pct: (((d.kg - d.dryKg) / d.kg) * 100).toFixed(1) })}</small>
+          <Link href="/production/new" className="ml-rule-link">{t("plan.title")}</Link></p>
+      ) : (
+        <form className="ml-floor-form" onSubmit={(e) => { e.preventDefault(); post.run(() => finishDrying({ id: d.id, endedAt: end, moistureOut: m, dryKg: out, fuelKg: fuel })); }}>
+          <div className="ml-fields">
+            <label className="ml-field">{t("dr.end")}<input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+            <NumField label={t("dr.finalM")} value={m} onChange={setM} unit="%" step={0.1} />
+            <label className="ml-field">{t("dr.finalKg")}
+              <span className="ml-input-unit"><input type="number" min="0" max={d.kg} value={kg || ""} placeholder={nf(expected)}
+                onChange={(e) => setKg(Math.min(d.kg, Number(e.target.value) || 0))} /><i>{t("unit.kg")}</i></span>
+            </label>
+            <NumField label={t("dr.fuel")} value={fuel} onChange={setFuel} unit={t("unit.kg")} />
+          </div>
+          <div className="ml-form-foot">
+            <button type="submit" className="ml-btn" disabled={post.pending || out <= 0}>{t("dr.finish")}</button>
+            <PostStatus post={post} />
+          </div>
+        </form>
+      )}
+    </li>
+  );
+}
+
+/** Cancels a batch that is not milled yet: its paddy is free again. Asks first. */
+function CancelBatch({ kind, id }: { kind: "drying" | "milling"; id: string }) {
+  const t = useTranslations("mill");
+  const post = usePost();
+  return (
+    <button type="button" className="ml-x" title={t("act.cancel")} aria-label={t("act.cancel")} disabled={post.pending}
+      onClick={() => { if (confirm(t("act.cancelAsk"))) post.run(() => cancelMillBatch({ kind, id })); }}>
+      <X size={14} aria-hidden="true" />
+    </button>
+  );
+}
+
 /* ------------------------------------------------------------------ MIL -- */
 
-type Queued = { no: string; lot: { kind: string; no: string }; stage: string };
-
-export function MillingForm({ lots, seq, recovery, bagKg, queues }: {
-  lots: PaddyLot[]; seq: string; recovery: number; bagKg: number; queues: Record<string, Queued[]>;
+export function MillingForm({ sources, dried, open, recovery, bagKg, now }: {
+  sources: Source[]; dried: DryingRow[]; open: MillingRow[]; recovery: number; bagKg: number; now: string;
 }) {
   const t = useTranslations("mill");
-  const [picked, setPicked] = useState<string[]>(lots[0] ? [lots[0].no] : []);
-  const [input, setInput] = useState(0);
+  const picks = sourcePicks(t, sources, dried);
+  const [key, setKey] = useState(picks[0]?.key ?? "");
+  const cur = picks.find((p) => p.key === key) ?? picks[0];
+  // null: all that is free, so the amount follows the stock until someone types one.
+  const [kg, setKg] = useState<number | null>(null);
   const [line, setLine] = useState("A");
-  const sel = lots.filter((l) => picked.includes(l.no));
-  const lotsKg = sel.reduce((s, l) => s + l.kg, 0);
-  const kg = input || lotsKg;
-  const rice = (kg * recovery) / 100;
-  const owner = sel[0]?.owner ?? null;
-  const queue = queues[line] ?? [];
+  const [shift, setShift] = useState("day");
+  const [operator, setOperator] = useState("");
+  const [start, setStart] = useState(now);
+  const post = usePost();
+  const pick = (p: Pick) => { setKey(p.key); setKg(null); };
+  const amount = !cur ? 0 : cur.whole ? cur.maxKg : Math.min(kg ?? cur.maxKg, cur.maxKg);
+  const dryKg = cur?.whole ? dried.find((d) => `dry:${d.id}` === cur.key)?.dryKg ?? amount : amount;
+  const rice = (dryKg * recovery) / 100;
+  const queue = open.filter((b) => b.line === line);
+  const ready = !!cur && amount > 0 && !!start;
+  const submit = () => post.run(() => planMilling({ key: post.key, from: sourceOf(cur!, amount), line, shift, operator, startsAt: start }));
 
   return (
     <div className="ml-plan">
-      <form className="ml-form mcard" onSubmit={(e) => e.preventDefault()}>
-        <fieldset className="ml-plain">
-          <legend>{t("plan.source")} <Hint text={t("form.oneOwner")} /></legend>
-          <LotPicker lots={lots} picked={picked} setPicked={setPicked} empty={t("plan.noSource")} />
-        </fieldset>
+      <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
+        <SourcePicker picks={picks} cur={cur} onPick={pick} legend={t("plan.source")}
+          empty={<>{t("plan.noSource")} <Link href="/production/intake" className="ml-rule-link">{t("in.title")}</Link></>} />
         <div className="ml-fields">
-          <label className="ml-field wide">{t("plan.input")}
-            <span className="ml-input-unit"><input type="number" min="0" value={input || ""} placeholder={nf(lotsKg)} onChange={(e) => setInput(Number(e.target.value) || 0)} /><i>{t("unit.kg")}</i></span>
-          </label>
+          {cur && (cur.whole
+            ? <p className="ml-field wide">{t("plan.input")}<b>{t("plan.whole", { kg: nf(dryKg), wet: nf(amount) })}</b></p>
+            : <PaddyQty label={t("plan.input")} kg={amount} onKg={setKg} kgPerTin={cur.kgPerTin} max={cur.maxKg} />)}
           <label className="ml-field">{t("plan.line")}<select value={line} onChange={(e) => setLine(e.target.value)}><option value="A">{t("lineName", { n: "A" })}</option><option value="B">{t("lineName", { n: "B" })}</option></select></label>
-          <label className="ml-field">{t("plan.shift")}<select defaultValue="Day"><option value="Day">{t("plan.day")}</option><option value="Night">{t("plan.night")}</option></select></label>
-          <label className="ml-field">{t("plan.operator")}<input defaultValue="ကိုဇော်" /></label>
-          <label className="ml-field">{t("plan.start")}<input type="datetime-local" defaultValue="2026-12-18T07:00" /></label>
+          <label className="ml-field">{t("plan.shift")}<select value={shift} onChange={(e) => setShift(e.target.value)}><option value="day">{t("plan.day")}</option><option value="night">{t("plan.night")}</option></select></label>
+          <label className="ml-field">{t("plan.operator")}<input value={operator} onChange={(e) => setOperator(e.target.value)} /></label>
+          <label className="ml-field">{t("plan.start")}<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
         </div>
-        <div className="ml-form-foot"><button type="submit" className="ml-btn" disabled>{t("plan.submit")}</button><Hint text={t("plan.nothingSaved")} /></div>
+        <div className="ml-form-foot">
+          <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{t("plan.submit")}</button>
+          <PostStatus post={post} />
+        </div>
+        <PostResult post={post} what="" href="/production/output" hrefLabel={t("out.title")} />
       </form>
 
       <aside className="ml-plan-side ml-one">
         <Card title={t("form.auto")} hint={t("plan.estHint", { pct: recovery })}>
           <div className="ml-est">
-            <div><span>{t("plan.input")}</span><b><Num v={kg} unit={t("unit.kg")} /></b>
-              <small>{owner ? t("forCustomer", { name: owner }) : t("ownPaddy")}</small></div>
+            <div><span>{t("plan.input")}</span><b><Num v={dryKg} unit={t("unit.kg")} /></b>
+              <small>{cur ? (cur.own ? t("ownPaddy") : cur.sub.split(":")[0]) : ""}</small></div>
             <div className="big"><span>{t("plan.estRice")}</span><b><Num v={rice} unit={t("unit.kg")} /></b>
               <small>{t("plan.riceSub", { bags: nf(rice / bagKg), pct: recovery })}</small></div>
           </div>
         </Card>
-        <Card title={t("form.opens")}>
-          <ol className="ml-lots">
-            <li className="k-mil"><b>MIL-{seq}</b><span>{t("lot.mil")}</span></li>
-            <li className="k-fg"><b>FG-{seq}</b><span>{t("lot.fg")}</span></li>
-          </ol>
-        </Card>
         <Card title={queue.length ? t("plan.queue", { line: t("lineName", { n: line }) }) : t("plan.queueEmpty", { line: t("lineName", { n: line }) })}>
           {queue.length > 0 && (
             <ul className="ml-cd-batches">
-              {queue.map((q) => (
-                <li key={q.no}><Link href={`/production/${q.no}`} className={`k-${q.lot.kind}`}><b>{q.lot.no}</b><span /><span className="ml-cd-stage">{t(`stage.${q.stage}`)}</span><ArrowUpRight size={15} aria-hidden="true" /></Link></li>
+              {queue.map((b) => (
+                <li key={b.id}><div className="k-mil"><b>{b.no}</b><span>{b.label}, {nf(b.kg)} {t("unit.kg")}</span>
+                  <span className="ml-cd-stage">{b.startsAt.slice(5)} <CancelBatch kind="milling" id={b.id} /></span></div></li>
               ))}
             </ul>
           )}
@@ -302,74 +405,61 @@ export function MillingForm({ lots, seq, recovery, bagKg, queues }: {
 const PRODUCTS = ["headA", "headB", "brokenA", "brokenB", "bran", "husk"] as const;
 type Product = (typeof PRODUCTS)[number];
 
-export function OutputForm({ varieties, customers, bagKg, toll }: {
-  varieties: PaddyVariety[]; customers: Party[]; bagKg: Record<Product, number>; toll: TollRule;
+export function OutputForm({ open, varieties, bagKg, toll }: {
+  open: MillingRow[]; varieties: PaddyVariety[]; bagKg: Record<Product, number>; toll: TollRule;
 }) {
   const t = useTranslations("mill");
-  const stocked = varieties.filter((v) => v.onHandKg > 0);
-  const [owner, setOwner] = useState<"OWN" | "CUSTOMER">(stocked.length ? "OWN" : "CUSTOMER");
-  const own = owner === "OWN";
-  const [varietyId, setVarietyId] = useState((stocked[0] ?? varieties[0])?.id ?? "");
-  const [kg, setKg] = useState(Math.min(2000, Math.floor(stocked[0]?.onHandKg ?? 0)));
-  const [customerId, setCustomerId] = useState("");
-  const [tins, setTins] = useState(100);
+  const [batchId, setBatchId] = useState(open[0]?.id ?? "");
+  const b = open.find((x) => x.id === batchId) ?? open[0];
   const [rows, setRows] = useState<Record<Product, { bags: number; loose: number }>>({
-    headA: { bags: 18, loose: 20 }, headB: { bags: 2, loose: 0 }, brokenA: { bags: 3, loose: 10 },
-    brokenB: { bags: 1, loose: 20 }, bran: { bags: 4, loose: 0 }, husk: { bags: 0, loose: 0 },
+    headA: { bags: 0, loose: 0 }, headB: { bags: 0, loose: 0 }, brokenA: { bags: 0, loose: 0 },
+    brokenB: { bags: 0, loose: 0 }, bran: { bags: 0, loose: 0 }, husk: { bags: 0, loose: 0 },
   });
   const [pick, setSettle] = useState<Settle>(toll.settles[0]);
-  const [dried, setDried] = useState(false);
   const post = usePost();
-  const choices = own ? stocked : varieties;
-  const v = choices.find((x) => x.id === varietyId) ?? choices[0];
-
-  const paddyKg = !v ? 0 : own ? kg : Math.round(tins * v.kgPerTin);
+  const own = b?.own ?? true;
+  // Yield on what went into the mill: the dried weight when the paddy was dried first.
+  const paddyKg = b ? b.dryKg ?? b.kg : 0;
   const out = Object.fromEntries(PRODUCTS.map((p) => [p, rows[p].bags * bagKg[p] + rows[p].loose])) as Record<Product, number>;
   const head = out.headA + out.headB, broken = out.brokenA + out.brokenB, bran = out.bran, husk = out.husk;
   const loss = paddyKg - head - broken - bran - husk;
   const set = (p: Product, k: "bags" | "loose", n: number) => setRows({ ...rows, [p]: { ...rows[p], [k]: n } });
   // The owner's pick: broken rice and bran at set prices, husk at nothing; head rice carries the rest of the paddy cost.
   const credit = broken * toll.prices.broken + bran * toll.prices.bran;
-  const riceCost = paddyKg * (v?.costPerKg ?? 0) - credit;
+  const costPerKg = varieties.find((v) => v.id === b?.itemId)?.costPerKg ?? 0;
+  const riceCost = (b?.kg ?? 0) * costPerKg - credit;
   // The mill's own fee rule (Production settings): per bag of rice, per basket of paddy or per kg, in cash or in kind.
   const settle = toll.settles.includes(pick) ? pick : toll.settles[0];
-  const fee = tollFee(toll, { paddyTins: tins, headKg: head, brokenKg: broken, branKg: bran, dried });
+  const fee = tollFee(toll, { paddyTins: b?.tins ?? 0, headKg: head, brokenKg: broken, branKg: bran, dried: !!b?.dryNo });
   const pays = settle === "cash" ? fee.cash : fee[settle].pays;
   const keeps = (k: Keepable[]) => k.map((x) => t(`fee.keep.${x}`)).join(t("fee.and"));
-  const tooMuch = own && v ? kg > v.onHandKg : false;
-  const ready = !!v && paddyKg > 0 && head > 0 && loss >= 0 && !tooMuch && (own || !!customerId);
+  const ready = !!b && head > 0 && loss >= 0;
   const submit = () => post.run(() => own
-    ? millPaddy({ key: post.key, itemId: v!.id, kg, out })
-    : chargeTollFee({ key: post.key, customerId, tins, out, dried, settle }));
+    ? millPaddy({ key: post.key, batchId: b!.id, out })
+    : chargeTollFee({ key: post.key, batchId: b!.id, out, settle }));
 
+  // The batch just recorded drops off the list: keep its document link in view.
+  if (open.length === 0) return (
+    <div className="ml-form">
+      <PostResult post={post} what="" />
+      <p className="ml-quiet">{t("out.noBatches")} <Link href="/production/new" className="ml-rule-link">{t("plan.title")}</Link></p>
+    </div>
+  );
   return (
     <div className="ml-plan">
       <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
-        <fieldset className="ml-choice">
-          <legend>{t("plan.whose")}</legend>
-          <div className="ml-switch">
-            <label><input type="radio" checked={own} disabled={!stocked.length} onChange={() => setOwner("OWN")} /><b>{t("plan.own")}</b><span>{stocked.length ? t("plan.ownSub") : t("out.noStock")}</span></label>
-            <label><input type="radio" checked={!own} onChange={() => setOwner("CUSTOMER")} /><b>{t("plan.cust")}</b><span>{t("plan.custSub")}</span></label>
-          </div>
-        </fieldset>
-        {!own && <label className="ml-field">{t("plan.customer")}
-          <select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="" disabled>{t("act.noCustomer")}</option>{customers.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
-        </label>}
         <fieldset className="ml-choice ml-choice-sm">
-          <legend>{t("plan.variety")}</legend>
-          <div className="ml-switch">
-            {choices.map((x) => (
-              <label key={x.id}><input type="radio" checked={v?.id === x.id} onChange={() => setVarietyId(x.id)} /><b>{x.name}</b>
-                <span>{own ? t("out.inStock", { kg: nf(x.onHandKg) }) : t("plan.perTin", { kg: x.kgPerTin })}</span></label>
+          <legend>{t("out.batch")}</legend>
+          <div className="ml-switch ml-col">
+            {open.map((x) => (
+              <label key={x.id} className={x.own ? "k-mil" : "k-cus"}>
+                <input type="radio" checked={b?.id === x.id} onChange={() => setBatchId(x.id)} /><b>{x.no}</b>
+                <span>{x.own ? `${x.variety}, ${t("ownPaddy")}` : `${x.label}, ${x.variety}`}: {nf(x.dryKg ?? x.kg)} {t("unit.kg")}{x.tins ? ` (${r2(x.tins)} ${t("unit.tins")})` : ""}
+                  , {t("lineName", { n: x.line })}{x.dryNo ? `, ${t("out.driedIn", { no: x.dryNo })}` : ""}</span>
+              </label>
             ))}
           </div>
         </fieldset>
-        <div className="ml-fields">
-          {own
-            ? <NumField label={t("out.milled")} value={kg} onChange={setKg} unit={t("unit.kg")} />
-            : <NumField label={t("in.tins")} value={tins} onChange={setTins} unit={t("unit.tins")} />}
-        </div>
-        {tooMuch && <p className="ml-err">{t("out.overStock", { kg: nf(v!.onHandKg) })}</p>}
         <table className="ml-count-grid">
           <thead><tr><th /><th>{t("out.bags")}</th><th>{t("out.loose")}</th><th>{t("unit.kg")}</th></tr></thead>
           <tbody>
@@ -384,7 +474,7 @@ export function OutputForm({ varieties, customers, bagKg, toll }: {
           </tbody>
         </table>
         {loss < 0 && <p className="ml-err">{t("act.outOverIn")}</p>}
-        {!own && <>
+        {!own && (
           <fieldset className="ml-choice">
             <legend>{t("out.settle")}</legend>
             <div className="ml-switch">
@@ -393,8 +483,7 @@ export function OutputForm({ varieties, customers, bagKg, toll }: {
               {toll.settles.includes("hybrid") && <label><input type="radio" checked={settle === "hybrid"} onChange={() => setSettle("hybrid")} /><b>{t("fee.keepsPart", { what: keeps(toll.hybridKeeps) })}</b><span>{t("settle.hybridSub", { v: nf(fee.hybrid.value), fee: nf(fee.hybrid.pays) })}</span></label>}
             </div>
           </fieldset>
-          {toll.dryingFee > 0 && <label className="ml-check"><input type="checkbox" checked={dried} onChange={(e) => setDried(e.target.checked)} /> {t("fee.dried")}</label>}
-        </>}
+        )}
         <div className="ml-form-foot">
           <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{own ? t("out.submit") : t("out.charge")}</button>
           <PostStatus post={post} />
@@ -410,7 +499,8 @@ export function OutputForm({ varieties, customers, bagKg, toll }: {
               <small>{paddyKg ? ((loss / paddyKg) * 100).toFixed(1) : 0}%{husk && loss / paddyKg > 0.03 ? `, ${t("out.lossBad")}` : ""}</small></div>
             {!own ? (
               <div><span>{t("out.fee")}</span><b><Num v={pays} unit={t("unit.mmk")} /></b>
-                <small><Link href="/production/settings/fee" className="ml-rule-link">{t("in.byRule", { method: t(`fee.b.${toll.basis}`) })}</Link></small></div>
+                <small><Link href="/production/settings/fee" className="ml-rule-link">{t("in.byRule", { method: t(`fee.b.${toll.basis}`) })}</Link></small>
+                {fee.drying > 0 && <small>{t("out.dryingFee", { v: nf(fee.drying) })}</small>}</div>
             ) : (
               <div><span>{t("out.perBag")}</span><b><Num v={head ? (riceCost / head) * (bagKg.headA || 50) : 0} unit={t("unit.mmk")} /></b>
                 <small>{t("out.perBagSub", { v: nf(credit) })}</small></div>
@@ -425,14 +515,100 @@ export function OutputForm({ varieties, customers, bagKg, toll }: {
   );
 }
 
+/* ------------------------------------------------------------------- FG -- */
+
+/** Packing: loose rice from a milled batch into bags of one size; the empty bags' cost goes into the rice. */
+export function PackingForm({ packable, sizes, bags: empties, lastBag }: {
+  packable: Packable[]; sizes: PackSize[]; bags: EmptyBag[]; lastBag: Record<string, string>;
+}) {
+  const t = useTranslations("mill");
+  const picks = packable.flatMap((b) => b.items.map((i) => ({ key: `${b.batchId}:${i.itemId}`, batch: b, ...i })));
+  const [key, setKey] = useState(picks[0]?.key ?? "");
+  const cur = picks.find((p) => p.key === key) ?? picks[0];
+  const [sizeId, setSizeId] = useState(sizes[0]?.id ?? "");
+  const size = sizes.find((z) => z.id === sizeId) ?? sizes[0];
+  const [bagChoice, setBag] = useState<string | null>(null);
+  const bagItemId = bagChoice === null ? (size && lastBag[size.id]) || "" : bagChoice;
+  const bag = empties.find((e) => e.id === bagItemId);
+  const max = cur && size ? Math.floor(cur.looseKg / size.kg + 1e-9) : 0;
+  const [count, setCount] = useState(0);
+  const n = Math.min(count, max);
+  const kg = size ? n * size.kg : 0;
+  const post = usePost();
+  const ready = !!cur && !!size && n > 0;
+  const submit = () => post.run(() => packRice({
+    key: post.key, batchId: cur!.batch.batchId, itemId: cur!.itemId, sizeId: size!.id, bags: n, bagItemId: bagItemId || null,
+  }));
+
+  if (picks.length === 0) return (
+    <div className="ml-form">
+      <PostResult post={post} what="" href="/production/packing/history" hrefLabel={t("rec.packing")} />
+      <p className="ml-quiet">{t("pk.nothing")} <Link href="/production/output" className="ml-rule-link">{t("out.title")}</Link></p>
+    </div>
+  );
+  return (
+    <div className="ml-plan">
+      <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
+        <fieldset className="ml-choice ml-choice-sm">
+          <legend>{t("pk.rice")}</legend>
+          <div className="ml-switch ml-col">
+            {picks.map((p) => (
+              <label key={p.key}>
+                <input type="radio" checked={cur?.key === p.key} onChange={() => { setKey(p.key); setCount(0); }} /><b>{p.batch.batchNo}</b>
+                <span>{t("pk.loose", { name: p.name, kg: nf(p.looseKg) })}</span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <div className="ml-fields">
+          <label className="ml-field">{t("pk.size")}
+            <select value={size?.id ?? ""} onChange={(e) => { setSizeId(e.target.value); setBag(null); setCount(0); }}>
+              {sizes.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
+            </select>
+          </label>
+          <label className="ml-field">{t("pk.bags")}
+            <span className="ml-input-unit"><input type="number" min="0" max={max} step="1" value={n || ""} placeholder={String(max)}
+              onChange={(e) => setCount(Math.max(0, Math.floor(Number(e.target.value) || 0)))} /><i>{t("unit.bags")}</i></span>
+            <small>{t("pk.max", { n: max })}</small>
+          </label>
+          <label className="ml-field">{t("pk.empty")}
+            <select value={bagItemId} onChange={(e) => setBag(e.target.value)}>
+              <option value="">{t("pk.noEmpty")}</option>
+              {empties.map((e) => <option key={e.id} value={e.id}>{t("pk.inStock", { name: e.name, n: nf(e.onHand) })}</option>)}
+            </select>
+          </label>
+        </div>
+        {bag && n > bag.onHand && <p className="ml-err">{t("pk.shortBags", { n: nf(bag.onHand) })}</p>}
+        <div className="ml-form-foot">
+          <button type="submit" className="ml-btn" disabled={!ready || post.pending || (!!bag && n > bag.onHand)}>{t("pk.submit")}</button>
+          <PostStatus post={post} />
+        </div>
+      </form>
+
+      <aside className="ml-plan-side ml-one">
+        <Card title={t("form.auto")}>
+          <div className="ml-est">
+            <div className="big"><span>{t("pk.packed")}</span><b><Num v={kg} unit={t("unit.kg")} /></b>
+              <small>{t("pk.bagsOf", { n, size: size?.name ?? "" })}</small></div>
+            <div><span>{t("pk.left")}</span><b><Num v={cur ? cur.looseKg - kg : 0} unit={t("unit.kg")} /></b></div>
+          </div>
+        </Card>
+        <Card title={t("form.posts")}>
+          <PostResult post={post} what={bagItemId ? t("pk.posts") : t("pk.postsNone")} href="/production/packing/history" hrefLabel={t("rec.packing")} />
+        </Card>
+      </aside>
+    </div>
+  );
+}
+
 /* ------------------------------------------------------------ posting -- */
 
 /** One posting from a floor form: a fresh key per document, so a double click posts once. */
-function usePost() {
+export function usePost() {
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [pending, start] = useTransition();
-  const [result, setResult] = useState<MillResult | null>(null);
-  const run = (call: () => Promise<MillResult>) => start(async () => {
+  const [result, setResult] = useState<MillResult | MillSaved | null>(null);
+  const run = (call: () => Promise<MillResult | MillSaved>) => start(async () => {
     const r = await call();
     setResult(r);
     if ("ok" in r) setKey(crypto.randomUUID());
@@ -441,7 +617,7 @@ function usePost() {
 }
 type Post = ReturnType<typeof usePost>;
 
-function PostStatus({ post }: { post: Post }) {
+export function PostStatus({ post }: { post: Post }) {
   const t = useTranslations("mill");
   const r = post.result;
   return <span role="status" className={r && "error" in r ? "ml-err" : "ml-quiet"}>
@@ -449,12 +625,16 @@ function PostStatus({ post }: { post: Post }) {
   </span>;
 }
 
-function PostResult({ post, what }: { post: Post; what: string }) {
+function PostResult({ post, what, href = "/production/customers", hrefLabel }: { post: Post; what: string; href?: string | null; hrefLabel?: string }) {
   const t = useTranslations("mill");
   const r = post.result;
-  if (r && "ok" in r) return (
+  if (r && "docId" in r) return (
     <p className="ml-lot1 k-fg"><b>{r.docNo}</b>
       <Link href={`/documents/${r.docId}`} className="ml-rule-link">{t("act.open")} <ArrowUpRight size={13} aria-hidden="true" /></Link></p>
   );
-  return <p className="ml-quiet">{what}</p>;
+  if (r && "no" in r) return (
+    <p className="ml-lot1 k-cus"><b>{r.no}</b>
+      {href && <Link href={href} className="ml-rule-link">{hrefLabel ?? t("act.seeCust")} <ArrowUpRight size={13} aria-hidden="true" /></Link>}</p>
+  );
+  return what ? <p className="ml-quiet">{what}</p> : null;
 }

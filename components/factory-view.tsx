@@ -2,16 +2,12 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { ArrowUpRight, LayoutGrid, Factory, ChevronLeft, ChevronRight } from "lucide-react";
-import type { FactoryLive } from "@/lib/production-preview";
+import type { FactoryData, FxStation } from "@/lib/factory";
 import { DayBars, type BagDay } from "@/components/day-bars";
-
-export type StationView = {
-  key: string; p: [number, number, number];
-  batches: { no: string; lot: { kind: string; no: string }; stage: string; variety: string; attn: boolean; customer: string | null; tins: number; kg: number; moisture: number; riceKg: number | null; recovery: number | null }[];
-};
-export type FactoryFigures = { review: number };
+import { YardPanel, YardPiles } from "@/components/dispatch-yard";
 
 /** The render is 36 frames, one every 10° round the mill (public/factory/yard, from the owner's demo). */
 const FRAMES = 36;
@@ -24,7 +20,7 @@ const ACTIONS: Record<string, [string, string][]> = {
   paddy: [["dry", "/production/drying"], ["plan", "/production/new"]],
   dryer: [["dry", "/production/drying"], ["batches", "/production"]],
   mill: [["plan", "/production/new"], ["output", "/production/output"]],
-  pack: [["output", "/production/output"], ["moves", "/inventory/movements"]],
+  pack: [["pack", "/production/packing"], ["output", "/production/output"]],
   rice: [["stock", "/inventory"], ["sell", "/sales/new"]],
   dispatch: [["deliver", "/sales/deliver"], ["customers", "/production/customers"]],
 };
@@ -41,6 +37,7 @@ export function project([x, y, z]: [number, number, number], frame: number) {
   };
 }
 
+const DASH = "—";
 const n0 = (v: number) => Math.round(v).toLocaleString("en-US");
 const mean = (v: number[]) => v.reduce((a, x) => a + x, 0) / Math.max(1, v.length);
 const calm = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -66,6 +63,7 @@ function Tween({ v, d = 0 }: { v: number; d?: number }) {
 
 /** A line through the values, scaled to the box. */
 function line(v: number[], w: number, h: number, pad = 4) {
+  if (v.length === 1) v = [v[0], v[0]];
   const lo = Math.min(...v), hi = Math.max(...v), span = hi - lo || 1;
   return v.map((x, i) => `${i ? "L" : "M"}${((i / (v.length - 1)) * w).toFixed(1)},${(pad + (1 - (x - lo) / span) * (h - pad * 2)).toFixed(1)}`).join(" ");
 }
@@ -78,18 +76,44 @@ function arc(c: number, r: number, a0: number, a1: number) {
 /** A path as a CSS property, so the browser morphs it to the next reading (same number of points). */
 const morph = (d: string) => ({ d: `path("${d}")` }) as React.CSSProperties;
 
+/** What the rice in the store is: ours to sell, ours already ordered, and customers' waiting to go back. */
+function StoreSplit({ store }: { store: FactoryData["store"] }) {
+  const t = useTranslations("mill");
+  const parts = [["free", store.freeKg], ["ordered", store.orderedKg], ["customers", store.customersKg]] as const;
+  const total = parts.reduce((a, [, kg]) => a + kg, 0);
+  if (!total) return null;
+  const pct = (kg: number) => Math.round((kg / total) * 100);
+  return (
+    <div className="fx-store">
+      <p className="fx-store-total">{t("store.total", { kg: n0(total) })}</p>
+      <div className="fx-store-bar" aria-hidden="true">
+        {parts.map(([k, kg]) => kg > 0 && <i key={k} className={`s-${k}`} style={{ flexGrow: kg }} />)}
+      </div>
+      <ul>
+        {parts.map(([k, kg]) => (
+          <li key={k} className={`s-${k}`}><span>{t(`store.${k}`)}</span><b>{pct(kg)}%</b><small>{t("factory.rowKg", { kg: n0(kg) })}</small></li>
+        ))}
+      </ul>
+      {store.shortKg > 0 && <p className="fx-store-short">{t("store.short", { kg: n0(store.shortKg) })}</p>}
+    </div>
+  );
+}
+
 /**
  * The dashboard as the mill itself: a model of the mill you can turn (drag,
  * arrow keys or the buttons), a tag on each building, and frosted cards over
  * it. The tags can show each building's stage, moisture, yield or stock; the
  * four cards at the top right move as readings come in; the bags chart reads
- * day by day. PREVIEW: sample figures, and the readings are simulated.
+ * day by day. Every figure is read from the records; the page reloads them
+ * every minute and the numbers count to their new values.
  */
-export function FactoryView({ stations, f, live: seed, days, mill, date, station }: {
-  stations: StationView[]; f: FactoryFigures; live: FactoryLive; days: BagDay[]; mill: string; date: string; station?: string;
+export function FactoryView({ data, days, mill, date, station }: {
+  data: FactoryData; days: BagDay[]; mill: string; date: string; station?: string;
 }) {
   const t = useTranslations("mill");
-  const busiest = stations.reduce((a, s) => (s.batches.some((b) => b.attn) ? s : a), stations[0]);
+  const router = useRouter();
+  const stations = data.stations;
+  const busiest = stations.reduce((a, s) => (s.rows.length > a.rows.length ? s : a), stations[0]);
   const [sel, setSel] = useState(stations.some((x) => x.key === station) ? station! : busiest.key);
   const [frame, setFrame] = useState(0);
   const [layer, setLayer] = useState<Layer>("stage");
@@ -102,40 +126,30 @@ export function FactoryView({ stations, f, live: seed, days, mill, date, station
   }, [frame]);
   const turn = (by: number) => setFrame((x) => mod(x + by));
 
-  // Live readings. shortcut: simulated every 4 s; the real module pushes them from the scale, meters and line.
-  const [lv, setLv] = useState({ tick: 0, moisture: seed.moisture, tins: seed.tins, trucks: seed.trucks, dryers: seed.dryers.map((d) => d.p), recovery: seed.recovery, flash: { m: 0, p: 0, d: 0, r: 0 } });
+  // Read the records again every minute while the page is in view.
   useEffect(() => {
-    const id = setInterval(() => setLv((o) => {
-      const tick = o.tick + 1, flash = { ...o.flash };
-      let { moisture, tins, trucks, recovery } = o;
-      if (tick % 2 === 0) { moisture = [...moisture.slice(1), +(16.3 + (Math.random() - 0.5) * 2.6).toFixed(1)]; flash.m++; }
-      if (tick % 3 === 0) { tins = [...tins.slice(1), tins[tins.length - 1] + 30 + Math.round(Math.random() * 50)]; trucks++; flash.p++; }
-      if (tick % 5 === 0) { recovery = +Math.min(66, Math.max(60, recovery + (Math.random() - 0.45) * 0.3)).toFixed(1); flash.r++; }
-      const dryers = o.dryers.map((p) => (p === 0 ? 0 : p + 0.006 >= 1 ? 0.02 : p + 0.006));
-      if (dryers.some((p, i) => p < o.dryers[i])) flash.d++;
-      return { tick, moisture, tins, trucks, dryers, recovery, flash };
-    }), 4000);
+    const id = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, 60_000);
     return () => clearInterval(id);
-  }, []);
+  }, [router]);
 
-  const moistureNow = mean(lv.moisture);
-  const running = lv.dryers.filter((p) => p > 0).length;
-  const lead = lv.dryers.reduce((a, p, i) => (p > lv.dryers[a] ? i : a), 0);
+  const moistureNow = data.moisture.length ? mean(data.moisture) : null;
+  const running = data.dryers.filter((d) => d.hours != null);
+  const lead = running.reduce<(typeof running)[number] | null>((a, d) => (!a || d.hours! > a.hours! ? d : a), null);
   const gauge = (pct: number) => ((Math.min(70, Math.max(55, pct)) - 55) / 15) * 100;
   const short = (name: string) => name.replace(/^DRYER-0?/, "D").replace(/^SUN-A$/, "Sun");
 
   // What a tag says for the chosen layer; null fades the tag.
-  const pinValue = (st: StationView): string | null => {
-    const b = st.batches;
+  const pinValue = (st: FxStation): string | null => {
+    const b = st.rows;
     if (!b.length) return null;
     if (layer === "stage") return String(b.length);
-    if (layer === "moisture") return `${mean(b.map((x) => x.moisture)).toFixed(1)}%`;
+    if (layer === "moisture") { const m = b.filter((x) => x.moisture != null); return m.length ? `${mean(m.map((x) => x.moisture!)).toFixed(1)}%` : null; }
     if (layer === "yield") { const r = b.filter((x) => x.recovery != null); return r.length ? `${Math.round(mean(r.map((x) => x.recovery!)))}%` : null; }
     return `${n0(b.reduce((a, x) => a + (x.riceKg ?? x.kg), 0))} ${t("unit.kg")}`;
   };
 
-  const mix = seed.mix.slice(0, 3);
-  const mixTotal = seed.mix.reduce((a, m) => a + m.tins, 0);
+  const mix = data.mix.slice(0, 3);
+  const mixTotal = data.mix.reduce((a, m) => a + m.kg, 0);
 
   return (
     <div className="fx" style={{ ["--fx-photo" as string]: `url(/factory/yard/${frame}.webp)` }}>
@@ -160,12 +174,14 @@ export function FactoryView({ stations, f, live: seed, days, mill, date, station
         <div className="fx-terrain">
           {/* eslint-disable-next-line @next/next/no-img-element -- frames swap on drag; next/image would re-optimise each one */}
           <img src={`/factory/yard/${frame}.webp`} alt="" draggable={false} />
+          {/* The dispatch yard's bags, on the ground in front of the dispatch building, turning with the mill. */}
+          <YardPiles yard={data.yard} buyers={project([-9, -17, 0], frame)} customers={project([-1, -19, 0], frame)} />
           {stations.map((st) => {
             const pos = project(st.p, frame);
             const val = pinValue(st);
             return (
               <button key={st.key} type="button"
-                className={`fx-pin${st.key === sel ? " on" : ""}${st.batches.some((b) => b.attn) ? " attn" : ""}${val == null && layer !== "stage" ? " dim" : ""}`}
+                className={`fx-pin${st.key === sel ? " on" : ""}${val == null && layer !== "stage" ? " dim" : ""}`}
                 style={{ left: `${pos.left}%`, top: `${pos.top}%` }}
                 onClick={() => setSel(st.key)} aria-pressed={st.key === sel}>
                 <span className="fx-label">{t(`station.${st.key}`)}{val && <b className={layer === "stage" ? undefined : "val"}>{val}</b>}</span>
@@ -194,7 +210,7 @@ export function FactoryView({ stations, f, live: seed, days, mill, date, station
 
       <div className="fx-title">
         <h1>{t("factory.overview")}</h1>
-        <p>{t("factory.lead", { date })} <span className="fx-preview">{t("preview")}</span></p>
+        <p>{t("factory.lead", { date })}</p>
       </div>
 
       <button type="button" className="fx-round fx-turn-l" onClick={() => turn(-1)} aria-label={t("factory.left")} title={t("factory.drag")}><ChevronLeft size={18} /></button>
@@ -207,91 +223,99 @@ export function FactoryView({ stations, f, live: seed, days, mill, date, station
             <Link href="/production" aria-label={t("factory.openProd")}><ArrowUpRight size={15} /></Link>
           </h2>
           <div className="fx-tiles">
-            <div className={`fx-tile${lv.flash.m ? ` f${lv.flash.m % 2}` : ""}`}>
+            <div className="fx-tile">
               <span>{t("factory.moistureIn")}</span>
-              <p><b><Tween v={moistureNow} d={1} /></b><small>%</small>{moistureNow > 14 && <em className="warn">{t("factory.aboveN", { n: 14 })}</em>}</p>
-              <svg viewBox="0 0 140 44" preserveAspectRatio="none" aria-hidden="true">
-                <path className="area" style={morph(`${line(lv.moisture, 140, 44)} L140,44 L0,44 Z`)} />
-                <path className="ln" style={morph(line(lv.moisture, 140, 44))} />
-              </svg>
+              <p>{moistureNow == null ? <b>{DASH}</b> : <><b><Tween v={moistureNow} d={1} /></b><small>%</small></>}
+                {moistureNow != null && moistureNow > 14 && <em className="warn">{t("factory.aboveN", { n: 14 })}</em>}</p>
+              {data.moisture.length > 0 ? (
+                <svg viewBox="0 0 140 44" preserveAspectRatio="none" aria-hidden="true">
+                  <path className="area" style={morph(`${line(data.moisture, 140, 44)} L140,44 L0,44 Z`)} />
+                  <path className="ln" style={morph(line(data.moisture, 140, 44))} />
+                </svg>
+              ) : <small className="fx-tile-sub">{t("factory.noReadings")}</small>}
             </div>
-            <div className={`fx-tile${lv.flash.d ? ` f${lv.flash.d % 2}` : ""}`}>
+            <div className="fx-tile">
               <span>{t("factory.dryersRunning")}</span>
-              <p><b><Tween v={running} /></b><small>{t("factory.ofN", { n: lv.dryers.length })}</small></p>
+              <p><b><Tween v={running.length} /></b><small>{t("factory.ofN", { n: data.dryers.length })}</small></p>
               <div className="fx-sticks" aria-hidden="true">
-                {seed.dryers.map((d, i) => (
-                  <div key={d.name} className={`${lv.dryers[i] ? "" : "idle"}${i === lead ? " lead" : ""}`}>
-                    <i style={{ height: `${Math.max(6, lv.dryers[i] * 100)}%` }} /><span>{short(d.name)}</span>
+                {data.dryers.map((d) => (
+                  <div key={d.name} className={`${d.hours == null ? "idle" : ""}${d === lead ? " lead" : ""}`}>
+                    {/* shortcut: the stick fills over 12 h in the dryer; use the dryer's own cycle once it is recorded. */}
+                    <i style={{ height: `${d.hours == null ? 6 : Math.max(14, Math.min(100, (d.hours / 12) * 100))}%` }} /><span>{short(d.name)}</span>
                   </div>
                 ))}
               </div>
-              <small className="fx-tile-sub">{running ? t("factory.hoursLeft", { name: short(seed.dryers[lead].name), h: Math.max(1, Math.round((1 - lv.dryers[lead]) * seed.dryHours)) }) : t("factory.idle")}</small>
+              <small className="fx-tile-sub">{lead ? t("factory.hoursIn", { name: short(lead.name), h: Math.round(lead.hours!) }) : t("factory.idle")}</small>
             </div>
-            <div className={`fx-tile${lv.flash.p ? ` f${lv.flash.p % 2}` : ""}`}>
+            <div className="fx-tile">
               <span>{t("factory.paddyIn")}</span>
-              <p><b><Tween v={lv.tins[lv.tins.length - 1]} /></b><small>{t("unit.tins")}</small></p>
+              <p><b><Tween v={data.paddyKgToday} /></b><small>{t("unit.kg")}</small></p>
               <svg viewBox="0 0 140 44" preserveAspectRatio="none" aria-hidden="true">
-                <path className="ln soft" style={morph(line(lv.tins, 140, 44))} />
+                <path className="ln soft" style={morph(line(data.paddyDays, 140, 44))} />
               </svg>
-              <small className="fx-tile-sub">{t("factory.trucks", { n: lv.trucks })}</small>
+              <small className="fx-tile-sub">{t("factory.loads", { n: data.loadsToday })}</small>
             </div>
-            <div className={`fx-tile${lv.flash.r ? ` f${lv.flash.r % 2}` : ""}`}>
+            <div className="fx-tile">
               <span>{t("factory.recovery")}</span>
               <svg className="fx-gauge" viewBox="0 0 100 74" aria-hidden="true">
                 <path className="track" d={arc(50, 40, -120, 120)} />
-                <path className="fill" d={arc(50, 40, -120, 120)} pathLength={100} style={{ strokeDasharray: `${gauge(lv.recovery)} 100` }} />
-                <path className="mark" d={arc(50, 40, -120 + gauge(seed.target) * 2.4 - 1, -120 + gauge(seed.target) * 2.4 + 1)} />
+                <path className="fill" d={arc(50, 40, -120, 120)} pathLength={100} style={{ strokeDasharray: `${data.recovery == null ? 0 : gauge(data.recovery)} 100` }} />
+                <path className="mark" d={arc(50, 40, -120 + gauge(data.target) * 2.4 - 1, -120 + gauge(data.target) * 2.4 + 1)} />
               </svg>
-              <p className="fx-gauge-n"><b><Tween v={lv.recovery} d={1} /></b><small>%</small></p>
-              <small className="fx-tile-sub c">{t("factory.targetPct", { n: seed.target })}</small>
+              <p className="fx-gauge-n">{data.recovery == null ? <b>{DASH}</b> : <><b><Tween v={data.recovery} d={1} /></b><small>%</small></>}</p>
+              <small className="fx-tile-sub c">{t("factory.targetPct", { n: data.target })}</small>
             </div>
           </div>
         </section>
 
         <section className="fx-card fx-zone" aria-live="polite">
-          <h2>{t(`station.${s.key}`)} <span>{t("factory.batches", { n: s.batches.length })}</span></h2>
+          <h2>{t(`station.${s.key}`)} <span>{t("factory.batches", { n: s.rows.length })}</span></h2>
           <p className="fx-what">{t(`process.${s.key}`)}</p>
           <div className="fx-acts">
             {(ACTIONS[s.key] ?? []).map(([a, href]) => (
               <Link key={a} href={href}>{a === "customers" ? t("tab.customers") : t(`act.${a}`)} <ArrowUpRight size={14} aria-hidden="true" /></Link>
             ))}
           </div>
-          {s.batches.length === 0 ? <p className="fx-empty">{t("factory.empty")}</p> : (
+          {s.key === "rice" && <StoreSplit store={data.store} />}
+          {s.key === "dispatch" && <YardPanel yard={data.yard} />}
+          {s.rows.length === 0 ? <p className="fx-empty">{t("factory.empty")}</p> : (
             <ul>
-              {s.batches.map((b) => (
-                <li key={b.no}>
-                  <Link href={`/production/${b.no}`}>
-                    <span className="fx-row1"><b className={`k-${b.lot.kind}`}>{b.lot.no}</b><span className={`fx-status${b.attn ? " attn" : ""}`}>{t(`stage.${b.stage}`)}</span></span>
-                    <span className="fx-row2">{t("factory.rowOwner", { variety: b.variety, owner: b.customer ? t("forCustomer", { name: b.customer }) : t("ownPaddy") })}</span>
-                    <span className="fx-row3">{b.riceKg != null ? t("factory.rowRice", { kg: n0(b.riceKg), pct: b.recovery ?? 0 }) : t("factory.rowPaddy", { tins: n0(b.tins), kg: n0(b.kg) })}</span>
+              {s.rows.map((b) => (
+                <li key={b.key}>
+                  <Link href={b.href}>
+                    <span className="fx-row1"><b className={`k-${b.kind}`}>{b.no}</b><span className="fx-status">{t(`fx.${b.status}`)}</span></span>
+                    {b.variety && <span className="fx-row2">{b.customer === undefined ? b.variety
+                      : t("factory.rowOwner", { variety: b.variety, owner: b.customer ? t("forCustomer", { name: b.customer }) : t("ownPaddy") })}</span>}
+                    <span className="fx-row3">{b.riceKg != null
+                      ? (b.recovery != null ? t("factory.rowRice", { kg: n0(b.riceKg), pct: b.recovery }) : t("factory.rowKg", { kg: n0(b.riceKg) }))
+                      : b.tins != null ? t("factory.rowPaddy", { tins: n0(b.tins), kg: n0(b.kg) }) : t("factory.rowKg", { kg: n0(b.kg) })}</span>
                   </Link>
                 </li>
               ))}
             </ul>
           )}
-          {f.review > 0 && <Link href="/production" className="fx-alert">{t("factory.review", { n: f.review })}</Link>}
         </section>
       </aside>
 
       <section className="fx-card fx-mix">
         <h2>{t("factory.mix")}</h2>
-        <div className="fx-mix-body">
+        {mixTotal === 0 ? <p className="fx-empty">{t("factory.noPaddy")}</p> : <div className="fx-mix-body">
           <svg viewBox="0 0 120 120" aria-hidden="true">
             {mix.map((m, i) => (
               <g key={m.variety} className={`r${i}`}>
                 <path className="track" d={arc(60, 52 - i * 13, 0, 359.9)} />
-                <path className="fill" d={arc(60, 52 - i * 13, 0, Math.max(4, (m.tins / mixTotal) * 359.9))} />
+                <path className="fill" d={arc(60, 52 - i * 13, 0, Math.max(4, (m.kg / mixTotal) * 359.9))} />
               </g>
             ))}
             <text x="60" y="63" textAnchor="middle">{n0(mixTotal)}</text>
-            <text x="60" y="77" textAnchor="middle" className="u">{t("unit.tins")}</text>
+            <text x="60" y="77" textAnchor="middle" className="u">{t("unit.kg")}</text>
           </svg>
-          <ul>{mix.map((m, i) => <li key={m.variety} className={`r${i}`}><span>{m.variety}</span><b>{Math.round((m.tins / mixTotal) * 100)}%</b></li>)}</ul>
-        </div>
+          <ul>{mix.map((m, i) => <li key={m.variety} className={`r${i}`}><span>{m.variety}</span><b>{Math.round((m.kg / mixTotal) * 100)}%</b></li>)}</ul>
+        </div>}
       </section>
 
       <section className="fx-card fx-bags">
-        <DayBars days={days} target={seed.targetBags} title={t("factory.bagged")} />
+        <DayBars days={days} title={t("factory.bagged")} />
       </section>
     </div>
   );

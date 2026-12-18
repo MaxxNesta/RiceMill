@@ -51,6 +51,11 @@ export const DEFAULT_TOLL: TollRule = {
   roundKs: 10,
 };
 
+/** What a customer takes home from a run, by product; husk stays at the mill as fuel. */
+export const BACK_KEYS = ["headA", "headB", "brokenA", "brokenB", "bran"] as const;
+export type BackKey = (typeof BACK_KEYS)[number];
+export type BackKg = Record<BackKey, number>;
+
 export type MilledBatch = { paddyTins: number; headKg: number; brokenKg: number; branKg: number; dried: boolean };
 export type TollFee = {
   /** Bags, baskets or kg the fee is counted on. */
