@@ -1,0 +1,139 @@
+// Reading Excel pastes on the opening screen.  npx tsx scripts/check-opening-paste.mts
+import assert from "node:assert/strict";
+import { parsePartnerPaste, parseStockPaste, parseAccountPaste, signedAmount } from "../lib/opening-paste.ts";
+
+const custs = [{ id: "c1", code: "C0001", name: "Aung Mobile" }, { id: "c2", code: "C0002", name: "Ko Ko" }];
+const br = [{ id: "b1", code: "MAIN", name: "Main" }];
+
+assert.deepEqual(signedAmount("(50,000)"), { amount: 50000, negative: true });
+assert.deepEqual(signedAmount("-1,200"), { amount: 1200, negative: true });
+assert.equal(signedAmount("abc"), null);
+
+const p = parsePartnerPaste([
+  "Customer\tInvoice\tDate\tDue\tAmount",          // header, skipped
+  "C0001\tINV-1\t14/8/2026\t\t1,250,000",
+  "ko ko\t\t\t\t-50,000",                          // by name, a deposit
+  "Nobody\tX\t1/1/2026\t\t10",
+  "C0002\tINV-2\t31/2/2026\t\t10",
+].join("\n"), custs, br, "b1");
+assert.equal(p.rows.length, 2);
+assert.deepEqual(p.rows[0], { partnerId: "c1", reference: "INV-1", invoiceDate: "2026-08-14", dueDate: "",
+  amount: "1250000", advance: false, locationId: "b1" });
+assert.equal(p.rows[1].partnerId, "c2"); assert.equal(p.rows[1].advance, true);
+assert.deepEqual(p.errors.map((e) => e.line), [4, 5]);
+
+const items = [{ id: "i1", code: "IPC150", name: "iPhone", tracks_serial: true }, { id: "i2", code: "AP01", name: "Case" }];
+const s = parseStockPaste([
+  "Code\tQty\tCost\tIMEI",
+  "IPC150\t1\t1,450,000\t356789012345678",
+  "IPC150\t\t1,500,000\t356789012345686\t356789012345694",
+  "AP01\t20\t3,000",
+  "IPC150\t1\t1,000",                               // phone with no IMEI
+].join("\n"), items, br, "b1");
+assert.equal(s.rows.length, 2);
+assert.equal(s.rows[0].qty, "2");
+assert.equal(s.rows[0].unitCost, "1450000");
+assert.deepEqual(s.rows[0].phones, [
+  { serial: "356789012345678", imei2: "", cost: "" },
+  { serial: "356789012345686", imei2: "356789012345694", cost: "1500000" },
+]);
+assert.deepEqual(s.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
+assert.deepEqual(s.errors.map((e) => e.line), [5]);
+
+
+// The old system's layout: an item row with its quantity, its IMEIs on the rows under it (2026-12-16).
+const h = parseStockPaste([
+  "Code\tQty\tCost\tIMEI",
+  "IPC150\t3\t3,428,815",
+  "\t\t\t356789012345678, 356789012345686",       // two to a cell, as the old report prints them
+  "\t\t\t356789012345694",
+  "AP01\t20\t3,000",                                // an accessory between phones
+  "IPC150\t2\t1,000",
+  "356789012345702",                                  // IMEIs in the first column
+  "AP01\t5\t3,000",
+  "\t\t\t356789012345710",                         // under an accessory: refused
+  "IPC150\t3\t1,000",
+  "\t\t\t356789012345728\t356789012345736",       // IMEI and IMEI 2 of one phone: 1, not 2
+].join("\n"), items, br, "b1");
+assert.equal(h.rows.length, 2);
+assert.equal(h.rows[0].qty, "3"); assert.equal(h.rows[0].unitCost, "3428815");
+assert.deepEqual(h.rows[0].phones!.map((x) => x.serial), ["356789012345678", "356789012345686", "356789012345694"]);
+assert.deepEqual(h.rows[1], { itemId: "i2", locationId: "b1", qty: "20", unitCost: "3000" });
+assert.deepEqual(h.errors.map((e) => e.line), [6, 7, 8, 9, 10, 11]);   // 2 said, 1 found; IMEIs under a case; 3 said, 1 phone
+assert.match(h.errors[0].text, /quantity 2 but 1 IMEI$/);
+assert.match(h.errors[2].text, /not tracked by IMEI/);
+
+const a = parseAccountPaste("Account\tDr\tCr\n1110\t2,000,000\t\n3110\t\t5,000\n1110\t1\t1",
+  [{ id: "a1", code: "1110", name: "Cash" }, { id: "a2", code: "3110", name: "Capital" }], br, "b1");
+assert.equal(a.rows.length, 2); assert.equal(a.rows[1].credit, "5000");
+assert.deepEqual(a.errors.map((e) => e.line), [4]);
+// An account another step owns says which step, not just "no account".
+const fa = parseAccountPaste("Account\tDr\tCr\n1510\t600,000\t\n9999\t1\t", [{ id: "a1", code: "1110", name: "Cash" }], br, "b1",
+  new Map([["1510", "a fixed asset account. Its balance comes from the asset register, in the Fixed assets step"]]));
+assert.match(fa.errors[0].text, /^1510: a fixed asset account/); assert.match(fa.errors[1].text, /no account “9999”/);
+// A name two records share is never guessed: the row comes back with choices.
+const twins = [...custs, { id: "c3", code: "C0003", name: "Ko Ko" }];
+const t = parsePartnerPaste("ko ko\tINV-9\t\t\t5,000\nC0003\tINV-10\t\t\t1", twins, br, "b1");
+assert.equal(t.rows[0].partnerId, ""); assert.deepEqual(t.rows[0].choices, ["c2", "c3"]);
+assert.equal(t.rows[1].partnerId, "c3"); assert.equal(t.rows[1].choices, undefined);   // the code still finds one
+const twoBr = [{ id: "b1", code: "MAIN", name: "Downtown" }, { id: "b2", code: "B2", name: "Downtown" }];
+const tb = parsePartnerPaste("C0001\t\t\t\t10\tdowntown", custs, twoBr, "b1");
+assert.match(tb.errors[0].text, /use the code \(MAIN, B2\)/);
+const twinItems = [...items, { id: "i3", code: "AP02", name: "Case" }, { id: "i4", code: "IPC151", name: "iPhone", tracks_serial: true }];
+const ts = parseStockPaste("Case\t5\t100\niPhone\t\t9\t356789012345678\niPhone\t\t9\t356789012345686", twinItems, br, "b1");
+assert.deepEqual(ts.rows[0], { itemId: "", locationId: "b1", qty: "5", unitCost: "100", choices: ["i2", "i3"] });
+assert.equal(ts.rows[1].itemId, ""); assert.equal(ts.rows[1].qty, "2"); assert.deepEqual(ts.rows[1].choices, ["i1", "i4"]);
+
+// Serial numbers (an iPad, a watch) listed under their item row, one per row or several to a cell.
+const serialItems = [{ id: "s1", code: "IPAD1", name: "iPad", tracks_serial: true }];
+const sr = parseStockPaste("IPAD1\t3\t1,000\n\t\t\tH6WQ2LL0X1\n\t\t\tJ7KP3MM1Y2, K8LQ4NN2Z3", serialItems, br, "b1");
+assert.deepEqual(sr.errors, []);
+assert.deepEqual(sr.rows[0].phones!.map((p) => p.serial), ["H6WQ2LL0X1", "J7KP3MM1Y2", "K8LQ4NN2Z3"]);
+
+// A name finds its product by shape, spelling aside (2026-12-16): model + the shop's options.
+const vAttrs = [{ id: "sto", identities: null }, { id: "col", identities: null }, { id: "mem", identities: null }];
+const vOpts = [
+  { id: "128", attribute_id: "sto", name: "128 GB" }, { id: "256", attribute_id: "sto", name: "256 GB" },
+  { id: "blu", attribute_id: "col", name: "Blue" }, { id: "dbl", attribute_id: "col", name: "Deep Blue" },
+  { id: "m128", attribute_id: "mem", name: "128 GB" },
+];
+const cat = [
+  { id: "v1", code: "IPC101", name: "iPhone 17 Pro Max 128 GB / Blue", tracks_serial: true },
+  { id: "v2", code: "IPC102", name: "iPhone 17 Pro Max 256 GB / Deep Blue", tracks_serial: true },
+  { id: "v3", code: "IPC103", name: "IPhone 17 Pro Max (256GB) CH/A - blue", tracks_serial: true },
+  { id: "a1", code: "ADP01", name: "Iphone 20W Adaptor" },
+];
+const sh = parseStockPaste([
+  "Item\tQty\tCost\tIMEI",
+  "iphone 17 promax blue 128 gb\t1\t5,200,000\t356789012345678",     // the variant, by shape
+  "IPHONE 17 PRO MAX DEEP BLUE 256GB\t1\t5,900,000\t356789012345686", // Deep Blue, not Blue
+  "iphone20w adaptor\t4\t30,000",                                      // a plain one, spacing aside
+  "iphone 17 promax 256gb blue\t1\t1\t356789012345694",                // the region is missing: not guessed
+  "iphone 17 pro max ch/a blue 256gb\t1\t1\t356789012345710",          // with it: found
+  "iphone 17 promax 512 gb blue\t1\t1\t356789012345702",               // no such product
+].join("\n"), cat, br, "b1", { attributes: vAttrs, options: vOpts });
+assert.deepEqual(sh.rows.map((r) => r.itemId), ["v1", "v2", "a1", "v3"]);
+assert.deepEqual(sh.errors.map((e) => e.line), [5, 7]);
+assert.match(sh.errors[0].text, /not in Products yet/);
+// The old system's Stock Status report pasted as it is (merged cells leave empty tabs).
+{
+  const its = [{ id: "a", code: "A0001", name: "GM05" }, { id: "p", code: "HO004", name: "X5c+(4+128)", tracks_serial: true }];
+  const T = (...c: string[]) => c.join("\t");
+  const rep = parseStockPaste([
+    T("အာသာဝတီမိုဘိုင်း"), T("Stock Status Report"), T("", "At", "", "30/11/2026"),
+    T("Class : Accessories"), T("Category : ကြိုးနားကြပ်"),
+    T("Code", "", "", "", "Description", "", "Max", "Min", "Balance", "", "Pur. Price", "", "Amount"),
+    T("A0001", "", "", "", "GM05", "", "100", "10", "270", "", "12500", "", "3375000"),
+    T("A0099", "", "", "", "Gone", "", "", "", "0", "", "100", "", "0"),
+    T("ကြိုးနားကြပ် Total", "", "", "", "", "", "", "", "270", "", "", "", "3375000"),
+    T("Class : Phone"), T("Category : Honor"),
+    T("Code", "", "", "", "Description", "", "Max", "Min", "Balance", "", "Pur. Price", "", "Amount"),
+    T("HO004", "", "", "", "X5c+(4+128)", "", "", "", "8", "", "556,900", "", "4455200"),
+    T("ZZ999", "", "", "", "Unknown", "", "", "", "2", "", "10", "", "20"),
+    T("Grand Total", "", "", "", "", "", "", "", "48,452", "", "", "", "1682770978"),
+  ].join("\n"), its, br, "b1");
+  assert.deepEqual(rep.rows.map((r) => [r.itemId, r.qty, r.unitCost, r.phones?.length ?? 0]), [["a", "270", "12500", 0], ["p", "8", "556900", 8]]);
+  assert.deepEqual(rep.errors.map((e) => e.line), [14]);
+  assert.match(rep.errors[0].text, /not in Products yet/);
+}
+console.log("opening paste: ok");

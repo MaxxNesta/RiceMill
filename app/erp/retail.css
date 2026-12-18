@@ -1,0 +1,385 @@
+/* ==================================================== phone retail look ==
+   From the MTK Mobile mockups, in Apple black, white and blue (see globals.css tokens):
+   white cards on a pale ground, KPI tiles with a tinted icon, chips for
+   quick filters, product cards on the till. --brand carries every accent. */
+
+/* One selector stronger than the rail rules in globals.css, which load after. */
+nav.sidebar .navlink[data-active="true"] { background: var(--brand); color: var(--brand-fg); }
+nav.sidebar > .navlink { display: flex; align-items: center; gap: 0.5rem; color: var(--rail-ink); font-weight: 500; }
+.sidebar .navhead-label svg, .sidebar > .navlink svg { opacity: 0.85; }
+
+.topbar {
+  display: flex; align-items: center; justify-content: flex-end; gap: var(--s3);
+  padding: var(--s3) var(--s4) 0;
+}
+.topsearch {
+  display: flex; align-items: center; gap: var(--s2); width: min(340px, 100%);
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: 0 var(--s3); color: var(--muted);
+}
+.topsearch input { border: 0; background: none; padding: 0.6rem 0; flex: 1; min-width: 0; outline: none; color: var(--ink); }
+.topsearch:focus-within { border-color: var(--brand); }
+.usermenu { position: relative; }
+.usermenu summary {
+  list-style: none; cursor: pointer; width: 40px; height: 40px; border-radius: 50%;
+  display: grid; place-items: center; font-weight: 600; font-size: var(--t-sm);
+  background: var(--brand-weak); color: var(--brand);
+}
+.usermenu summary::-webkit-details-marker { display: none; }
+.usermenu-pop {
+  position: absolute; right: 0; top: 46px; z-index: 30; min-width: 180px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 10px;
+  padding: var(--s3); display: flex; flex-direction: column; gap: var(--s1);
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.08);
+}
+.usermenu-pop span { color: var(--muted); font-size: var(--t-sm); }
+
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--s3); margin-bottom: var(--s3); }
+.stat {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px;
+  padding: var(--s3) var(--s4); display: grid; grid-template-columns: auto 1fr;
+  column-gap: var(--s3); align-items: start;
+}
+.stat-icon {
+  grid-row: 1 / 4; width: 42px; height: 42px; border-radius: 11px;
+  display: grid; place-items: center;
+  /* One quiet grey for every card; the figure beside it carries the meaning. */
+  background: color-mix(in srgb, var(--link) 6%, transparent); color: var(--ink-soft);
+}
+.stat-label { color: var(--ink-soft); font-size: var(--t-sm); font-weight: 500; }
+.stat-value { font-size: 1.75rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; line-height: 1.2; margin: 0.2rem 0; }
+.stat-note { font-size: var(--t-sm); color: var(--muted); }
+.stat-note.up { color: var(--ok); }
+.stat-note.down { color: var(--bad); }
+.stat-note.warn { color: var(--warn); }
+
+.chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.chip {
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+  border-radius: 999px; padding: 0.45rem 1rem; font: inherit; font-size: var(--t-sm);
+  cursor: pointer; text-decoration: none; min-height: 36px; display: inline-flex; align-items: center;
+}
+.chip[aria-pressed="true"], .chip[data-on="true"] { background: var(--brand); border-color: var(--brand); color: var(--brand-fg); }
+
+.filter-row { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: end; }
+.filter-row .field { min-width: 150px; flex: 1; }
+.filter-row .field:first-child { flex: 2; min-width: 220px; }
+.filters { margin-bottom: var(--s3); }
+
+.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s2) var(--s4); margin: 0; }
+.facts dt { color: var(--muted); }
+.facts dd { margin: 0; }
+
+.thumb {
+  width: 40px; height: 40px; border-radius: 9px; background: var(--brand-weak);
+  display: grid; place-items: center; color: var(--brand); flex-shrink: 0; overflow: hidden;
+}
+.thumb img { width: 100%; height: 100%; object-fit: cover; }
+.prod { display: flex; align-items: center; gap: var(--s3); }
+.prod-name { font-weight: 600; }
+.prod-sub { color: var(--muted); font-size: var(--t-sm); }
+.tag { display: inline-block; padding: 0.15rem 0.55rem; border-radius: 6px; font-size: 0.75rem;
+  background: var(--brand-weak); color: var(--brand); font-weight: 500; }
+.tag.qty { background: color-mix(in srgb, #7A5AF8 10%, transparent); color: #6A4BE0; }
+.low { color: var(--bad); font-weight: 600; }
+.ok-qty { color: var(--ok); font-weight: 600; }
+.section-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); gap: var(--s3); align-items: start; margin-bottom: var(--s3); }
+@media (max-width: 1000px) { .section-grid { grid-template-columns: 1fr; } }
+.bar-track { height: 6px; background: color-mix(in srgb, var(--bad) 12%, transparent); border-radius: 3px; overflow: hidden; }
+.bar-fill { height: 100%; background: var(--bad); border-radius: 3px; }
+.listrow { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--line-soft); }
+.listrow:last-child { border-bottom: 0; }
+.listrow .grow { flex: 1; min-width: 0; }
+
+/* The till, as drawn: products as cards, the sale as a panel on the right. */
+.pos2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 400px); gap: var(--s4); align-items: start; }
+@media (max-width: 1050px) { .pos2 { grid-template-columns: 1fr; } }
+.pos2-main { display: flex; flex-direction: column; gap: var(--s3); min-width: 0; }
+.pos2-search {
+  display: flex; align-items: center; gap: var(--s2); background: var(--surface);
+  border: 1px solid var(--line); border-radius: 14px; padding: 0 var(--s4); color: var(--muted);
+}
+.pos2-search input { border: 0; background: none; padding: 1rem 0; flex: 1; font-size: 1rem; outline: none; color: var(--ink); }
+.pos2-search select { border: 0; background: none; color: var(--ink-soft); }
+.pos2-search:focus-within { border-color: var(--brand); }
+.pcards { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--s3); }
+.pcard {
+  background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: var(--s3);
+  text-align: left; font: inherit; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 0.2rem;
+}
+.pcard:hover:not(:disabled) { border-color: var(--brand); }
+.pcard:disabled { opacity: 0.55; cursor: not-allowed; }
+.pcard-img {
+  aspect-ratio: 16 / 10; border-radius: 10px; background: var(--brand-weak); margin-bottom: var(--s2);
+  display: grid; place-items: center; color: var(--brand); overflow: hidden;
+}
+.pcard-img img { width: 100%; height: 100%; object-fit: contain; }
+.pcard-name { font-weight: 600; }
+.pcard-sub { color: var(--muted); font-size: var(--t-sm); }
+.pcard-price { font-weight: 700; margin-top: var(--s1); font-variant-numeric: tabular-nums; }
+.pcard-stock { font-size: var(--t-sm); color: var(--ok); font-weight: 500; }
+.pcard-stock.none { color: var(--bad); }
+.unitpick { background: var(--surface); border: 1px solid var(--brand); border-radius: 14px; padding: var(--s3); }
+.unitpick ul { list-style: none; margin: var(--s2) 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--s2); }
+.unitpick button { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 9px; background: var(--surface);
+  padding: var(--s2) var(--s3); font: inherit; cursor: pointer; min-height: 44px; color: var(--ink); }
+.unitpick button:hover { border-color: var(--brand); }
+.salepanel { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: var(--s4);
+  display: flex; flex-direction: column; gap: var(--s3); position: sticky; top: var(--s3); }
+.salepanel h2 { margin: 0; font-size: 1.35rem; }
+.saleline { display: grid; grid-template-columns: 1fr auto; gap: 0.15rem var(--s2); padding: var(--s2) 0; border-bottom: 1px solid var(--line-soft); }
+.saleline-sub { color: var(--muted); font-size: var(--t-sm); }
+.saleline-edit { grid-column: 1 / -1; display: flex; gap: var(--s2); flex-wrap: wrap; align-items: center; font-size: var(--t-sm); color: var(--muted); }
+.saleline-edit input { width: 6.5em; padding: 0.25rem 0.4rem; }
+.saleline-edit input.sm { width: 4em; }
+.saleline-edit select { padding: 0.25rem; }
+.paymodes { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--s2); }
+.paymode { border: 1px solid var(--line); background: var(--ground); border-radius: 10px; padding: 0.7rem 0.3rem;
+  font: inherit; font-size: var(--t-sm); font-weight: 500; cursor: pointer; color: var(--ink); min-height: 44px; }
+.paymode[aria-pressed="true"] { border-color: var(--brand); color: var(--brand); background: var(--brand-weak); }
+.complete { width: 100%; min-height: 54px; border: 0; border-radius: 12px; background: var(--brand); color: var(--brand-fg);
+  font: inherit; font-weight: 600; font-size: 1.05rem; cursor: pointer; }
+.complete:disabled { opacity: 0.55; cursor: not-allowed; }
+.addcust { background: var(--brand-weak); border-radius: 10px; padding: var(--s1) var(--s2); }
+.addcust select { width: 100%; background: transparent; border: 0; color: var(--brand); font-weight: 500; font: inherit; padding: var(--s1); }
+.page-head .head-actions { margin-left: auto; }
+.page-head:has(> .head-actions) { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--s3); }
+.page-head:has(> .head-actions) > :not(.head-actions) { grid-column: 1; }
+.page-head > .head-actions { grid-column: 2; grid-row: 1 / span 3; align-self: center; margin: 0; }
+
+/* Mockup-style heading on the retail screens: large title, subtitle below. */
+.page-head.hero { display: block; border-bottom: 0; padding: 0; margin-bottom: var(--s4); min-height: 0; }
+.page-head.hero h1 { font-size: 1.9rem; font-weight: 700; letter-spacing: -0.02em; margin: 0 0 0.2rem; }
+.page-head.hero .page-sub { border-left: 0; padding-left: 0; font-size: var(--t-base); }
+.page-head.hero:has(> .head-actions) { display: grid; }
+
+.stat-value { font-size: clamp(1.25rem, 1.6vw + 0.4rem, 1.75rem); white-space: nowrap; }
+.stats { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+.section-grid > .card { min-width: 0; overflow-x: auto; }
+
+/* Global form and button rules outrank the plain class selectors above. */
+.pos2 .pos2-search input { flex: 1 1 auto; width: auto; min-width: 0; border: 0; box-shadow: none; background: none; padding: 1rem 0; }
+.pos2 .pos2-search select { flex: 0 0 auto; width: auto; max-width: 40%; border: 0; border-left: 1px solid var(--line); border-radius: 0; padding-left: var(--s3); }
+.pcards .pcard { align-items: stretch; text-align: left; justify-content: flex-start; height: auto; white-space: normal; }
+.pcards .pcard-img { display: grid; width: 100%; }
+.page-head.hero + * { margin-top: 0; }
+
+/* ---- vertical rhythm: content starts near the top, as in the mockups ---- */
+/* Search and avatar share the title's row instead of taking one of their own. */
+.main { position: relative; padding-top: var(--s3); }
+.main:has(.page-head.hero) > .topbar {
+  position: absolute; top: var(--s3); right: var(--s4); z-index: 20;
+  padding: 0; width: min(420px, 45%);
+}
+.main > .topbar .topsearch { width: auto; flex: 1; }
+.main .inner { gap: var(--s3); }
+.page-head.hero { margin-bottom: 0; min-height: 44px; }
+.page-head.hero h1 { padding-right: min(440px, 46%); }
+.page-head.hero h1 { font-size: 1.7rem; line-height: 1.25; }
+.page-head.hero:has(> .head-actions) { row-gap: 0; align-content: start; }
+/* The page's own button sits under the search, at the right of the subtitle. */
+.page-head.hero > .head-actions { grid-row: 2; align-self: end; }
+.stats { margin-bottom: 0; }
+.filters { margin-bottom: 0; }
+.section-grid { margin-bottom: 0; }
+.filter-row input, .filter-row select { min-height: 38px; }
+.filter-row .field label { margin-bottom: 0; }
+
+/* Narrow screens: the bar goes back above the page, where there is room. */
+@media (max-width: 900px) {
+  .main > .topbar { position: static; width: auto; margin-bottom: var(--s2); }
+  .page-head.hero h1 { padding-right: 0; }
+}
+
+/* Line editing stays one compact row under the item. */
+.salepanel .saleline-edit label { display: inline-flex; align-items: center; gap: 0.3rem; margin: 0; font-size: var(--t-sm); text-transform: none; letter-spacing: 0; color: var(--muted); }
+.salepanel .saleline-edit input { width: 6.5em; min-height: 32px; padding: 0.2rem 0.4rem; }
+.salepanel .saleline-edit input.sm { width: 3.8em; }
+.salepanel .saleline-edit select { width: auto; min-height: 32px; padding: 0.2rem 1.6rem 0.2rem 0.4rem; }
+
+/* IMEI entry under a form line. */
+.serialentry { display: flex; flex-direction: column; gap: var(--s2); padding: var(--s2) 0; }
+.serialentry-head { display: flex; justify-content: space-between; font-size: var(--t-sm); font-weight: 500; }
+.serialentry-csv { padding-left: var(--s3); cursor: pointer; color: var(--brand); }
+.serialentry-head > span:first-child { margin-right: auto; }
+.serialentry textarea { width: 100%; resize: vertical; min-height: 40px; font-family: var(--mono); }
+.serialentry-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--s1); }
+.serialentry-list li { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.15rem 0.5rem;
+  border: 1px solid var(--line); border-radius: 6px; background: var(--surface); font-size: var(--t-sm); }
+.serialentry-offer { display: flex; flex-wrap: wrap; gap: var(--s1); align-items: center; }
+.serialentry-offer .chip { min-height: 30px; padding: 0.2rem 0.6rem; font-family: var(--mono); font-size: 0.78rem; }
+
+/* Currency and rate forms: a tidy grid, left-aligned, in a narrow column or wide. */
+.fx-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--s3); align-items: end; }
+.fx-form > .alert, .fx-form > button { grid-column: 1 / -1; justify-self: start; }
+.fx-form .field { min-width: 0; }
+.fx-form input, .fx-form select { width: 100%; }
+
+/* Pages with their own toolbar (documents, the inherited screens): the search
+   and avatar sit on a row of their own above it, never over it. */
+.main > .topbar { margin: 0 0 var(--s3); padding: 0; }
+.main:has(.page-head.hero) > .topbar { margin: 0; }
+.main > .topbar .topsearch { max-width: 420px; }
+
+/* A device's life, oldest first. */
+.unittimeline { list-style: none; margin: 0; padding: var(--s3) var(--s4) var(--s3) calc(var(--s4) + 14px); }
+.unittimeline li { position: relative; padding: 0 0 var(--s3) var(--s3); border-left: 2px solid var(--line); }
+.unittimeline li:last-child { border-left-color: transparent; padding-bottom: 0; }
+.unittimeline li::before { content: ""; position: absolute; left: -7px; top: 3px; width: 12px; height: 12px;
+  border-radius: 50%; background: var(--surface, #fff); border: 2px solid var(--brand); }
+.unittimeline .tl-what { font-weight: 600; }
+.unittimeline .tl-detail { color: var(--muted); font-size: var(--t-sm); }
+.unittimeline .tl-sold::before { background: var(--brand); }
+.unittimeline .tl-customer_return::before, .unittimeline .tl-supplier_return::before,
+.unittimeline .tl-written_off::before, .unittimeline .tl-hold::before { border-color: var(--warn); }
+.unittimeline .tl-voided { opacity: 0.6; }
+.imei-chips { display: flex; flex-wrap: wrap; gap: var(--s2); }
+.paymodes.tracking { grid-template-columns: repeat(3, 1fr); }
+
+/* Two cards a row on the dashboard (the donuts); one on a narrow screen. */
+.section-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: var(--s3); margin-bottom: var(--s3); }
+.section-grid-2 .card { margin: 0; }
+.section-grid-2 .card-head > span:first-child { display: flex; flex-direction: column; gap: 2px; }
+
+/* ========================================== status, the Astryx way ==
+   Modelled on Astryx (Meta's design system, Neutral theme): a status said
+   in one sentence — an icon, a title, a quieter line under it, its actions
+   at the end — on a pale fill of the status colour, no heavy border. The
+   app's own tokens carry it, so dark mode follows without a second palette.
+   Used by the quarantine, warranty-claim and exchange-revaluation screens. */
+.sbanner {
+  --tone: var(--info);
+  display: flex; align-items: flex-start; gap: 0.7rem;
+  padding: 0.8rem 1rem; margin: 0 0 var(--s3);
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, var(--tone) 10%, var(--surface));
+  color: var(--ink);
+}
+.sbanner[data-tone="warn"] { --tone: #E0A100; }
+.sbanner[data-tone="ok"]   { --tone: var(--ok); }
+.sbanner[data-tone="bad"]  { --tone: var(--bad); }
+.sbanner-icon { flex: none; margin-top: 1px; color: color-mix(in srgb, var(--tone) 70%, var(--ink)); }
+.sbanner-text { flex: 1; min-width: 0; }
+.sbanner-title { font-weight: 600; font-size: var(--t-md); line-height: 1.4; }
+.sbanner-desc { margin-top: 2px; font-size: var(--t-sm); line-height: 1.45; color: color-mix(in srgb, var(--ink) 68%, transparent); }
+.sbanner-actions { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-left: auto; }
+.sbanner-actions .btn { white-space: nowrap; }
+@media (max-width: 720px) {
+  .sbanner { flex-wrap: wrap; }
+  .sbanner-actions { margin-left: 0; width: 100%; }
+}
+
+/* A small status badge: tinted, rounded, never louder than the text near it. */
+.sbadge {
+  --tone: var(--muted);
+  display: inline-flex; align-items: center; gap: 0.3rem; vertical-align: middle;
+  padding: 0.1rem 0.55rem; border-radius: 999px;
+  font-size: var(--t-xs); font-weight: 500; line-height: 1.5; white-space: nowrap;
+  background: color-mix(in srgb, var(--tone) 12%, var(--surface));
+  color: color-mix(in srgb, var(--tone) 78%, var(--ink));
+}
+.sbadge[data-tone="warn"] { --tone: #C98F00; }
+.sbadge[data-tone="ok"]   { --tone: var(--ok); }
+.sbadge[data-tone="bad"]  { --tone: var(--bad); }
+.sbadge[data-tone="info"] { --tone: var(--info); }
+
+/* A note under an item's name in a line table — refused on arrival, say —
+   in secondary text with a status dot, so the row never grows sideways. */
+.line-subnote {
+  display: flex; align-items: baseline; gap: 0.4rem; margin-top: 0.25rem;
+  font-size: var(--t-xs); line-height: 1.45; white-space: normal;
+  color: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+.line-subnote::before {
+  content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
+  background: var(--dot, #E0A100); transform: translateY(-1px);
+}
+.line-subnote strong { font-weight: 600; color: var(--ink); }
+
+/* Facts about a record, label and value in two columns, hairline between. */
+.facts { display: grid; grid-template-columns: minmax(140px, max-content) 1fr; margin: 0; }
+.facts > dt, .facts > dd { padding: 0.55rem 0; border-bottom: 1px solid var(--line-soft); margin: 0; }
+.facts > dt { font-size: var(--t-sm); color: color-mix(in srgb, var(--ink) 62%, transparent); padding-right: var(--s3); }
+.facts > dd { font-size: var(--t-md); min-width: 0; }
+.facts > dt:last-of-type, .facts > dd:last-of-type { border-bottom: 0; }
+.facts a { color: var(--link); }
+
+/* A refusal under its receipt line, while the receipt is being entered. */
+.gr-reject > td { padding-top: 0 !important; }
+.reject-panel {
+  margin: 0.25rem 0 0.75rem; padding: 0.9rem 1rem;
+  border-radius: var(--r-md);
+  background: color-mix(in srgb, #E0A100 8%, var(--surface));
+  border: 1px solid color-mix(in srgb, #E0A100 30%, transparent);
+}
+.reject-panel-head { display: flex; align-items: center; gap: 0.5rem; font-weight: 600; font-size: var(--t-md); margin-bottom: 0.6rem; }
+.reject-grid { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(220px, 1.4fr) minmax(220px, 1fr); gap: var(--s3); align-items: start; }
+@media (max-width: 900px) { .reject-grid { grid-template-columns: 1fr; } }
+.reject-imeis { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.reject-imei {
+  display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer;
+  padding: 0.25rem 0.6rem; border-radius: 999px; font-size: var(--t-sm);
+  border: 1px solid var(--line); background: var(--surface); font-variant-numeric: tabular-nums;
+}
+.reject-imei:has(input:checked) { border-color: color-mix(in srgb, #E0A100 70%, var(--ink)); background: color-mix(in srgb, #E0A100 16%, var(--surface)); font-weight: 600; }
+.reject-imei input { margin: 0; }
+.choice-list { display: flex; flex-direction: column; gap: 0.35rem; }
+.choice {
+  display: flex; align-items: flex-start; gap: 0.5rem; cursor: pointer;
+  padding: 0.5rem 0.65rem; border-radius: var(--r-sm); border: 1px solid var(--line);
+  background: var(--surface); font-size: var(--t-sm); line-height: 1.35;
+}
+.choice:has(input:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.choice input { margin: 2px 0 0; }
+.choice small { display: block; color: color-mix(in srgb, var(--ink) 62%, transparent); font-size: var(--t-xs); }
+
+/* Two cards side by side, one column on a phone. */
+.split-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s3); }
+.split-2 > .card { margin: 0; }
+@media (max-width: 900px) { .split-2 { grid-template-columns: 1fr; } }
+.card-title { font-size: var(--t-md); font-weight: 600; margin: 0 0 0.4rem; }
+.page-head .title-row { display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap; }
+
+.sbanner.mt-banner { margin: 0.75rem 0 0; }
+
+/* The required-field rule (globals.css) marks every label in a field with a
+   required input. An option inside the field is not the field's label: no
+   asterisk, no bold. */
+.field:has(:required) .choice, .field:has(:required) .reject-imei, .field:has(:required) .check { font-weight: 400; color: var(--ink); }
+.field:has(:required) .choice::after, .field:has(:required) .reject-imei::after, .field:has(:required) .check::after { content: none; }
+.choice > span { font-weight: 600; }
+.choice small { font-weight: 400; }
+
+/* The refusal panel's options: compact chips and cards, not form-label sized. */
+.gr-reject > td { background: var(--surface) !important; }
+.reject-panel label.reject-imei { display: inline-flex; margin: 0; padding: 0.2rem 0.65rem; font-size: var(--t-sm); line-height: 1.5; }
+.reject-panel .reject-imei input, .choice input { box-shadow: none !important; outline-offset: 2px; width: auto; }
+.reject-panel-head .page-sub { font-size: var(--t-sm); }
+/* The 44px touch floor is for text inputs; the whole chip or card is the target here. */
+.reject-panel .reject-imei input, .choice input { min-height: 0; height: auto; }
+
+/* A line's own IMEIs, under its name: small chips, each to its history. */
+.line-imeis { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-top: 0.4rem; }
+.line-imei {
+  display: inline-flex; align-items: center; padding: 0.05rem 0.5rem; border-radius: 999px;
+  font-size: var(--t-xs); line-height: 1.6; font-variant-numeric: tabular-nums;
+  border: 1px solid var(--line); background: var(--surface); color: var(--ink); text-decoration: none;
+}
+.line-imei:hover { border-color: var(--ink); }
+.line-imeis-more { display: contents; }
+.line-imeis-more > summary {
+  list-style: none; cursor: pointer; font-size: var(--t-xs); line-height: 1.6;
+  padding: 0.05rem 0.5rem; border-radius: 999px; color: var(--link);
+}
+.line-imeis-more > summary::-webkit-details-marker { display: none; }
+.line-imeis-more[open] > summary { display: none; }
+
+/* Choosing units is picking, not switching something on: a checkbox, not
+   the iOS switch globals.css gives a named checkbox (toggles.md). */
+.reject-imei input[type="checkbox"][name] {
+  appearance: auto; -webkit-appearance: checkbox;
+  width: 16px; height: 16px; border-radius: 3px; background: none; transition: none;
+}
+.reject-imei input[type="checkbox"][name]::before { content: none; }
+.reject-imei input[type="checkbox"][name]:checked { background: none; }
+.le .reject-grid { grid-template-columns: 1fr; }

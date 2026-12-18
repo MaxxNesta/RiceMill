@@ -1,0 +1,108 @@
+import Link from "next/link";
+import { Info } from "lucide-react";
+import { BranchScope } from "@/components/branch-scope";
+import { seenLocations } from "@/lib/branch-scope";
+import { requirePermission, can } from "@/lib/auth";
+import { phoneSales, SALES_DIMENSIONS, type SalesDimension, stripCost } from "@/lib/phone";
+import { todayLocal, shortDate } from "@/lib/format";
+import { getCompany } from "@/lib/queries";
+import { serialTrackingOn } from "@/lib/features";
+import { DetailsCloser } from "@/components/details-closer";
+import { SalesMarginView, type SmRow } from "@/components/sales-margin";
+
+export const metadata = { title: "Sales & margin" };
+
+/*
+ * Sales & margin, redesigned 2026-12-08 from the owner-approved preview: one
+ * calm summary band, five groupings plus More, the top eight as roomy rows
+ * with the margin coloured, three plain-words insights, the full table one
+ * tap away, a search with suggestions and an export. Same figures as before:
+ * posted invoices less customer returns, at the cost each sale carried.
+ */
+
+type Search = { from?: string; to?: string; by?: string; scope?: string };
+const TABS: SalesDimension[] = ["model", "customer", "salesperson", "storage"];
+const MORE: SalesDimension[] = ["brand", "variant", "colour", "region", "branch", "day", "imei"];
+const isDate = (d?: string) => !!d && /^\d{4}-\d{2}-\d{2}$/.test(d);
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+
+export default async function PhoneSalesReport({ searchParams }: { searchParams: Promise<Search> }) {
+  const user = await requirePermission("reports.view");
+  const sp = await searchParams;
+  const today = todayLocal();
+  const from = isDate(sp.from) ? sp.from! : today.slice(0, 8) + "01";
+  let to = isDate(sp.to) ? sp.to! : today;
+  if (to < from) to = from;
+  const by = (sp.by && sp.by in SALES_DIMENSIONS ? sp.by : "model") as SalesDimension;
+  const seeCost = can(user, "cost.view");
+  const locs = await seenLocations();
+  const serialsOn = serialTrackingOn(await getCompany());
+
+  // The grouping asked for, the days for the month bars, and devices alone for the mix: one round.
+  const [raw, days, devices] = await Promise.all([
+    phoneSales(user.companyId, from, to, by, false, locs),
+    by === "day" ? null : phoneSales(user.companyId, from, to, "day", false, locs),
+    phoneSales(user.companyId, from, to, "brand", true, locs),
+  ]);
+  const dayRows = (by === "day" ? raw : days ?? []) as any[];
+  const rows = (stripCost(raw as Record<string, any>[], seeCost) as any[]).map((r): SmRow => ({
+    key: String(r.key), code: r.code ?? null, units: Number(r.units ?? 0), revenue: Number(r.revenue ?? 0),
+    cost: seeCost ? Number(r.cost ?? 0) : null,
+  }));
+  const months = new Map<string, number>();
+  for (const d of dayRows) months.set(String(d.key).slice(0, 7), (months.get(String(d.key).slice(0, 7)) ?? 0) + Number(d.revenue ?? 0));
+  const dev = (devices as any[]).reduce((a, r) => ({ units: a.units + Number(r.units), revenue: a.revenue + Number(r.revenue), cost: a.cost + Number(r.cost ?? 0) }), { units: 0, revenue: 0, cost: 0 });
+
+  const link = (over: Partial<Search>) => {
+    const q = new URLSearchParams();
+    for (const [k, v] of Object.entries({ from, to, by, scope: sp.scope, ...over })) if (v) q.set(k, String(v));
+    return `/reports/phone-sales?${q.toString()}`;
+  };
+  const monthStart = (n: number) => { const d = new Date(`${today.slice(0, 7)}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return d.toISOString().slice(0, 10); };
+  const year = Number(today.slice(0, 4));
+  const presets: [string, string, string][] = [
+    ["This month", monthStart(0), today], ["Last month", monthStart(-1), addDays(monthStart(0), -1)],
+    ["Last 3 months", monthStart(-2), today], ["This year", `${year}-01-01`, today], ["Last year", `${year - 1}-01-01`, `${year - 1}-12-31`],
+  ];
+  const preset = presets.find(([, f, t]) => f === from && t === to);
+
+  return (
+    <div className="ph smg">
+      <DetailsCloser selector="details.ph-pop" />
+      <header className="ph-head">
+        <div>
+          <h1>Sales &amp; margin</h1>
+          <p>What sold, what it earned{seeCost ? ", and where the margin is thin" : ""}.
+            <span className="ph-info" tabIndex={0} aria-label="How these figures are worked out"><Info size={14} aria-hidden="true" />
+              <span role="tooltip">Posted invoices less customer returns. Cost of sales is the exact cost each invoice posted — the same figures the ledger carries. Free items are left out.</span></span>
+          </p>
+        </div>
+        <div className="ph-acts">
+          <BranchScope />
+          <details className="ph-pop">
+            <summary className="ph-when"><small>When</small>{preset?.[0] ?? `${shortDate(from)} – ${shortDate(to)}`}</summary>
+            <div className="ph-menu right">
+              {presets.map(([l, f, t]) => <Link key={l} scroll={false} href={link({ from: f, to: t })} className={preset?.[0] === l ? "on" : ""}>{l}</Link>)}
+              <form method="get" className="ph-range">
+                <input type="hidden" name="by" value={by} />
+                {sp.scope && <input type="hidden" name="scope" value={sp.scope} />}
+                <label><span>From</span><input type="date" name="from" defaultValue={from} /></label>
+                <label><span>To</span><input type="date" name="to" defaultValue={to} /></label>
+                <button type="submit" className="btn">Show</button>
+              </form>
+            </div>
+          </details>
+        </div>
+      </header>
+
+      <SalesMarginView
+        rows={rows} by={by} label={SALES_DIMENSIONS[by]} seeCost={seeCost}
+        tabs={TABS.map((k) => ({ key: k, label: SALES_DIMENSIONS[k], href: link({ by: k }) }))}
+        more={MORE.filter((k) => k !== "imei" || serialsOn).map((k) => ({ key: k, label: SALES_DIMENSIONS[k], href: link({ by: k }) }))}
+        months={[...months.entries()].sort().map(([m, v]) => ({ month: m, revenue: v }))}
+        devices={seeCost ? dev : { units: dev.units, revenue: dev.revenue, cost: null }}
+        file={`sales-margin-by-${by}-${from}-to-${to}`}
+      />
+    </div>
+  );
+}

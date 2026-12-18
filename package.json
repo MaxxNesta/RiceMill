@@ -1,0 +1,53 @@
+{
+  "name": "ricemill",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "postinstall": "node scripts/copy-ocr.mjs",
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "smoke": "bash scripts/smoke-ui.sh",
+    "i18n:check": "node scripts/check-i18n.mjs",
+    "test:i18n": "node scripts/test-i18n.mjs",
+    "test:ui": "npx tsx scripts/seed-correction-flow.mjs && bash scripts/test-ui-correction.sh",
+    "db:migrate": "node scripts/migrate.mjs",
+    "db:seed": "node scripts/migrate.mjs --seed",
+    "lint": "eslint ."
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "^3.1141.0",
+    "@tesseract.js-data/eng": "^1.0.0",
+    "@types/qrcode": "1.5.5",
+    "@vercel/analytics": "^2.0.1",
+    "@zxing/browser": "0.2.1",
+    "@zxing/library": "0.23.0",
+    "exceljs": "^4.4.0",
+    "flag-icons": "^7.6.0",
+    "lucide-react": "^1.31.0",
+    "next": "^15.5.28",
+    "next-intl": "^4.14.9",
+    "postgres": "^3.4.5",
+    "qrcode": "1.5.4",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^3.10.1",
+    "tesseract.js": "^7.0.0"
+  },
+  "devDependencies": {
+    "@eslint/eslintrc": "^3.3.7",
+    "@types/node": "^22.10.7",
+    "@types/react": "^19.0.7",
+    "@types/react-dom": "^19.0.3",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "^15.5.29",
+    "tsx": "^4.23.12",
+    "typescript": "^5.7.3"
+  },
+  "overrides": {
+    "postcss": "^8.5.26",
+    "sharp": "^0.35.3",
+    "unzipper": "^0.12.5",
+    "uuid": "^11.1.1"
+  }
+}

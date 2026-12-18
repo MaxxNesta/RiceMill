@@ -1,0 +1,43 @@
+import { getCompany, getLocations } from "@/lib/queries";
+import { createLocation, updateLocation, deleteLocation, deactivateLocation, activateLocation } from "@/lib/actions";
+import { AddLocationForm } from "@/components/location-form";
+import { LocationTree, type TreeLocation } from "@/components/location-tree";
+import { HelpHint } from "@/components/help-hint";
+import { getTranslations } from "next-intl/server";
+
+/**
+ * Branches and the warehouses inside them, drawn as a connected tree: one
+ * panel per branch, its warehouses hanging from it, each warehouse's
+ * quarantine bin below that (2026-12-10). Branches and warehouses are not
+ * limited by package, so no count against a limit is shown.
+ */
+export default async function Warehouses() {
+  const company = await getCompany();
+  const l = await getTranslations("locations");
+  const c = await getTranslations("common");
+  if (!company) return <div className="empty">{c("noCompany")}</div>;
+
+  const locations = (await getLocations(company.id)) as unknown as TreeLocation[];
+  const offices = locations.filter((x) => !x.is_stock_location).map((x) => ({ ...x, depth: 0 }));
+
+  return (
+    <>
+      <div className="page-head hero">
+        <h1>{l("title")}</h1>
+        <HelpHint>
+          Branches and the warehouses inside them, shown as one tree. A
+          branch is a site that doesn&rsquo;t hold stock itself; each one can
+          hold many warehouses, and every warehouse belongs to a single
+          branch. Stock lives in warehouses, and the branch it rolls up to is
+          what the branch-by-branch financial reports are grouped by.
+        </HelpHint>
+        <p className="page-sub">{l("sub")}</p>
+      </div>
+
+      <AddLocationForm action={createLocation} locations={offices} initialKind="office" />
+
+      <LocationTree locations={locations}
+        actions={{ create: createLocation, update: updateLocation, remove: deleteLocation, deactivate: deactivateLocation, activate: activateLocation }} />
+    </>
+  );
+}
