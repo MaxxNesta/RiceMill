@@ -59,6 +59,8 @@ screens follow; keep to them when adding one:
 - A button that waits says what is missing. Odd figures (moisture not lower,
   weight far from what the moisture says, yield over 75%, empty truck heavier
   than full) get a warning and can still be saved, except an impossible one.
+- Space over lines: 20 px or more between cards and between the parts of one
+  (owner, "I feel tight"). Say a thing once; do not fill the gap with more text.
 - After a save, a sentence says what was saved and what comes next. It stays in
   the panel. A refusal in English is led by "not saved" in Burmese.
 - Burmese text on the floor is 14.5 px or larger, line height 1.7.

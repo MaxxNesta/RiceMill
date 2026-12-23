@@ -35,12 +35,12 @@ const Bar = ({ card }: { card: FloorCard }) => (
   </span>
 );
 
-function Status({ card }: { card: FloorCard }) {
+function Status({ card, steps }: { card: FloorCard; steps?: boolean }) {
   const t = useTranslations("mill");
   return (
     <span className="mf-status">
       <b className={`mf-pill l-${card.lane}`}><i className={`mf-dot${card.running ? " live" : ""}`} aria-hidden="true" />{t(`floor.st.${card.stage}`)}</b>
-      <span>{t("floor.stepOf", { n: card.at + 1, of: card.steps.length })}</span>
+      {steps && <span>{t("floor.stepOf", { n: card.at + 1, of: card.steps.length })}</span>}
     </span>
   );
 }
@@ -187,7 +187,7 @@ function Panel({ card, tools, pos, go, said, onClose, onSaid, onDone }: {
           <div className="mf-head"><span className="mf-who">{[card.no !== card.variety && card.no, card.who && card.variety].filter(Boolean).join(", ") || t("track.paddy")}</span><Amount card={card} /></div>
         </div>
         <div>
-          <Status card={card} />
+          <Status card={card} steps />
           <ol className="mf-steps" aria-label={t("progress")}>
             {card.steps.map((x, i) => (
               <li key={x.key}>

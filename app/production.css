@@ -681,6 +681,8 @@ body:has(.fx)::before {
 :lang(my) .ml-hint-tip { line-height: 1.8; }
 @media (prefers-reduced-motion: reduce) { .ml-hint-tip { transition: none; } }
 .ml-glass .ml-hint-tip { top: auto; bottom: calc(100% + 8px); }
+/* On a phone the explanation sits along the bottom of the screen: beside its ? it ran off the edge and widened the page. */
+@media (max-width: 760px) { .ml .ml-hint-tip { position: fixed; inset: auto 16px 16px; width: auto; max-width: none; transform: none; font-size: 15px; } }
 
 /* customer paddy: filter by step, find a name, list on the left, the chosen customer on the right */
 .ml-filters { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; }
@@ -1438,10 +1440,57 @@ body:has(.fx)::before {
   .ml .ml-count-grid td { display: block; padding: 0; }
   .ml .ml-count-grid input { min-height: 48px; font-size: 17px; }
   .ml .ml-count-grid th small.ml-bagkg { font-size: 14px; }
+  .ml .ml-switch.ml-col label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 16px; }
+  .ml .ml-switch.ml-col label > span { grid-column: 2; }
   .ml .ml-settle .ml-switch { display: grid; grid-template-columns: 1fr; }
   .ml .ml-choice-sm:not(.ml-seg) .ml-switch:not(.ml-col) { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
   .ml .ml-form .ml-form-foot { display: grid; }
   .ml .ml-form .ml-btn { width: 100%; min-height: 54px; justify-content: center; text-align: center; font-weight: 700; }
+}
+.ml .ml-hint button:is(:hover, :focus-visible) { color: var(--surface); }
+/* Room to breathe (owner, 2026-12-23, "I feel tight"): space sets the parts of a card and the panel apart. */
+.ml .mf { gap: 28px; }
+.ml .mf-lanes { gap: 14px; }
+.ml .mf-lanes button { padding: 18px; border-radius: var(--r-lg); }
+.ml .mf-lanes .mf-lane-n { margin-bottom: 10px; }
+.ml .mf-cards { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
+.ml .mf-card { gap: 22px; padding: 22px; }
+.ml .mf-card .mf-who { margin-top: 6px; }
+.ml .mf-road { gap: 14px; }
+.ml .mf-next { min-height: 56px; padding: 10px 14px; gap: 12px; }
+.ml .mf-panel { width: 480px; }
+.ml .mf-panel-top { padding: 10px 14px 10px 26px; }
+.ml .mf-panel-body { gap: 32px; padding: 26px 26px 40px; }
+.ml .mf-panel-body > div > .mf-head + .mf-head { margin-top: 12px; }
+.ml .mf-steps { gap: 8px; margin-top: 20px; }
+.ml .mf-steps button { gap: 6px; }
+.ml .mf-steps i { margin-bottom: 8px; }
+.ml .mf-fact { margin-top: 18px; }
+.ml .mf-job { gap: 16px; }
+.ml .mf .mf-go { min-height: 64px; padding: 10px 20px; }
+.ml .mf-job :is(.ml-floor-form, .ml-handback) { gap: 22px; padding: 22px; }
+.ml .mf-job .ml-fields { gap: 22px 14px; }
+.ml .mf-choice, .ml .mf-count { gap: 12px; }
+.ml .mf-choice button { min-height: 54px; padding: 10px 14px; }
+.ml .mf-panel h3 { margin-bottom: 10px; }
+.ml .mf-rows > div, .ml .mf-history li { padding: 14px 0; }
+.ml .mf-fold > summary { min-height: 60px; }
+.ml .mf-said { padding: 18px 20px; }
+.ml .ml-form.mcard { gap: 32px; }
+.ml .ml-form.mcard .ml-fields { gap: 24px 18px; }
+.ml .ml-form.mcard .ml-choice .ml-switch { gap: 12px; }
+@media (max-width: 760px) {
+  .ml .mf-lanes { gap: 10px; }
+  .ml .mf-lanes button { padding: 14px; }
+  /* The kg of a stage are on its cards; here they only push the first card off the screen. */
+  .ml .mf-lanes small { display: none; }
+  .ml .mf-lanes .mf-lane-n { margin-bottom: 4px; }
+  .ml .mf-cards { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .ml .mf-panel { width: auto; }
+  .ml .mf-panel-top { padding: 8px 10px 8px 20px; }
+  .ml .mf-panel-body { padding: 24px 20px 48px; }
+  .ml .mf-steps { gap: 6px; }
+  .ml .mf-job :is(.ml-floor-form, .ml-handback) { padding: 20px 16px; }
 }
 /* On every floor form: the folded questions, and what is still missing, beside the button that waits for it. */
 .ml .ml-extra { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 14px; }
