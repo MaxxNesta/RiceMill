@@ -15447,8 +15447,12 @@ a.od-tile-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.06); }
   position: static; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 400px) minmax(0, 1fr);
   align-items: center; gap: 12px; width: auto; margin: 0 0 var(--s3); padding: 0;
 }
+@media (min-width: 821px) and (max-width: 1200px) {
+  .main.main:not(:has(.pos3-page)) > .topbar.topbar.topbar { grid-template-columns: minmax(0, 1fr) minmax(160px, 260px) auto; }
+}
 .main:not(:has(.pos3-page)) .page-head.hero h1 { padding-right: 0; }
 .topbar-end { display: flex; justify-content: flex-end; align-items: center; gap: var(--s2); min-width: 0; }
+.topbar-end > * { flex: none; }
 .topcrumb { min-width: 0; }
 .topcrumb ol { display: flex; align-items: center; gap: 2px; list-style: none; margin: 0; padding: 0; min-width: 0; overflow: hidden; white-space: nowrap; }
 .topcrumb li { display: inline-flex; align-items: center; gap: 2px; min-width: 0; font-size: var(--t-sm); color: color-mix(in srgb, var(--ink) 70%, transparent); }
@@ -16301,7 +16305,7 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
   body:not([data-pos="true"]) .navbar-toggle:hover { background: var(--line-soft); }
   body:not([data-pos="true"]) .navbar-sub { color: var(--muted); }
 
-  .main.main:not(:has(.pos3-page)) > .topbar.topbar.topbar { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--s2); }
+  .main.main:not(:has(.pos3-page)) > .topbar.topbar.topbar { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: var(--s2); }
   .main:not(:has(.pos3-page)) > .topbar .topcrumb { grid-column: 1; }
   .main:not(:has(.pos3-page)) > .topbar .topbar-end { display: contents; }
   .main:not(:has(.pos3-page)) > .topbar .langpick { display: none; }

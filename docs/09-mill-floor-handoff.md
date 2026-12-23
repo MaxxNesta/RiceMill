@@ -89,11 +89,19 @@ packing and records: contrast, a name cut off, small text and a box in a box
 were fixed. Left on purpose: the pulse on a running stage (the owner's idea),
 the stripes that mean "skipped", and the app's typeface.
 
+Tablet 768 x 1024, 1024 x 768 and 1180 x 820 by touch, laptop 1366 x 768 and
+1440 x 900: nothing wider than the screen on any mill page; load, unload and
+send to the mill done at three of them. From 1100 px the app is drawn at 85%,
+so a 44 px target needs 52 px there on a touch screen.
+
 ## What is left
 
 1. A Myanmar reader should check the wording, best by watching one worker
    record a drying job without help.
 2. The owner merges the pull request (#8) after running the migration below.
+3. Seen while testing, not from this work: about one page load in 150 logs a
+   React hydration error (#418) in the production build, on `/inventory` and
+   packing alike. The page still works. Worth its own look.
 
 ## Before it goes live
 
