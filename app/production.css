@@ -1298,6 +1298,9 @@ body:has(.fx)::before {
 .ml .mf-dot { position: relative; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--lc); }
 .ml .mf-pic { position: relative; display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--ink); }
 .ml .mf-pic svg { stroke-width: 1.75; }
+.ml .mf-lanes .mf-pic { color: var(--lx); }
+.ml .mf-lanes button[aria-pressed="true"] .mf-pic { color: inherit; }
+.ml .mf-card .mf-head > b { white-space: nowrap; }
 .ml .mf-pic.live::after { content: ""; position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--lc); animation: mf-glow 1.6s ease-in-out infinite; }
 .ml .mf-dot.live::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: mf-ring 1.6s ease-out infinite; }
 @keyframes mf-ring { from { transform: scale(1); opacity: .7; } to { transform: scale(2.6); opacity: 0; } }
@@ -1435,7 +1438,8 @@ body:has(.fx)::before {
   .ml .ml-count-grid td { display: block; padding: 0; }
   .ml .ml-count-grid input { min-height: 48px; font-size: 17px; }
   .ml .ml-count-grid th small.ml-bagkg { font-size: 14px; }
-  .ml .ml-settle .ml-switch { grid-template-columns: 1fr; }
+  .ml .ml-settle .ml-switch { display: grid; grid-template-columns: 1fr; }
+  .ml .ml-choice-sm:not(.ml-seg) .ml-switch:not(.ml-col) { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
   .ml .ml-form .ml-form-foot { display: grid; }
   .ml .ml-form .ml-btn { width: 100%; min-height: 54px; justify-content: center; text-align: center; font-weight: 700; }
 }

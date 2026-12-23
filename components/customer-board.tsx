@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, Search } from "lucide-react";
 import { Hint, Num } from "@/components/production-bits";
-import { Count, PostStatus, usePost } from "@/components/stage-forms";
+import { Count, Miss, PostStatus, usePost } from "@/components/stage-forms";
 import { returnCustomerRice } from "@/lib/actions";
 import { BACK_KEYS, type BackKey } from "@/lib/toll-rules";
 import type { CustomerPaddy } from "@/lib/paddy";
@@ -69,6 +69,7 @@ export function HandBack({ cust, bagKg, onDone }: { cust: Pick<CustomerPaddy, "i
           ))}
         </tbody>
       </table>
+      <Miss text={total <= 0 ? t("cust.fillIn") : ""} />
       {over && <p className="ml-err">{t("cust.overOwed")}</p>}
       <div className="ml-form-foot">
         <button type="submit" className="ml-btn" disabled={total <= 0 || over || post.pending}>{t("cust.handBack")}</button>

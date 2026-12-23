@@ -7128,7 +7128,8 @@
       "empty": "No customer paddy yet. Record it at intake.",
       "newIntake": "New paddy intake",
       "allOwed": "Fill in everything owed",
-      "overOwed": "This is more than is owed."
+      "overOwed": "This is more than is owed.",
+      "fillIn": "Type how many bags or kg you hand back."
     },
     "plan": {
       "title": "Plan a milling batch",
