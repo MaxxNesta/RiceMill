@@ -87,6 +87,9 @@ holds all invariants. Type check, lint and `npm run i18n:check` pass.
 Run `npm run db:migrate` on the RiceMill database before this code is deployed:
 the pages read the new columns. Never use the Phone databases (see `CLAUDE.md`).
 
-`npm ci` fails because `package-lock.json` is out of step with `package.json`
-(missing `@swc/helpers`). It was so before this work;
-`npm install --no-package-lock` works.
+`npm ci` works with Node 24, as in CI. With npm 10 it stops on a missing
+`@swc/helpers` entry; `npm install --no-package-lock` works there.
+
+A new, empty database hangs on the first page while sign-in is off and no user
+exists (`ownerUser` in `lib/auth-core.ts`). It was so before this work: create
+the first administrator at `/login` first.
