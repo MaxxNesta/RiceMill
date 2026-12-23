@@ -74,6 +74,10 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
   const [sel, setSel] = useState<string | null>(open ?? null);
   /** What the last job saved, kept in sight until the next card or job. */
   const [said, setSaid] = useState("");
+  /** The card a job has just moved: it is ringed once when the panel closes, so the eye finds where the paddy went. */
+  const [moved, setMoved] = useState("");
+  /** Whether the panel slides in: only when it opens, not when it goes on to another card. */
+  const [slide, setSlide] = useState(true);
   const list = useRef<HTMLDivElement>(null);
 
   const mine = cards.filter((c) => whose === "all" || c.own === (whose === "own"));
@@ -81,10 +85,11 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
   // A job moves its card to the next stage: the panel follows it even when the picked stage no longer shows it.
   const cur = sel ? cards.find((c) => c.key === sel) ?? cards.find((c) => c.nos.includes(sel)) : undefined;
   const at = cur ? shown.indexOf(cur) : -1;
-  const open1 = (key: string) => { setSaid(""); setSel(key); };
+  const open1 = (key: string) => { setSlide(!cur); setMoved(""); setSaid(""); setSel(key); };
   const go = (by: number) => open1(shown[(Math.max(at, by > 0 ? -1 : 0) + by + shown.length) % shown.length].key);
   const close = () => {
     const key = cur?.key;
+    setMoved(said && key ? key : "");
     setSaid("");
     setSel(null);
     // Back to the card it was opened from.
@@ -114,7 +119,7 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
       <div className="mf-lanes" role="group" aria-label={t("floor.lanes")}>
         {lanes.map(({ k, n, kg, live }) => (
           <button key={k} type="button" aria-pressed={lane === k} onClick={() => setLane(k)}>
-            <span className="mf-lane-n">{k !== "all" && <Pic lane={k} live={live} />}<b>{n}</b></span>
+            <span className="mf-lane-n">{k !== "all" && <Pic lane={k} live={live} />}<b key={n}>{n}</b></span>
             <span>{k === "all" ? t("floor.all") : t(`column.${k}`)}</span>
             <small>{k === "all" ? t("floor.onFloor") : `${nf(kg)} ${t("unit.kg")}`}</small>
           </button>
@@ -124,9 +129,9 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
       {shown.length === 0 ? (
         <p className="mf-empty">{cards.length ? t("floor.noneHere") : t("floor.empty")}</p>
       ) : (
-        <div className="mf-cards" ref={list}>
+        <div key={`${whose}:${lane}`} className="mf-cards" ref={list}>
           {shown.map((c) => (
-            <button key={c.key} type="button" data-key={c.key} className="mf-card" aria-pressed={c === cur} onClick={() => open1(c.key)}>
+            <button key={c.key} type="button" data-key={c.key} className={`mf-card${c.key === moved ? " moved" : ""}`} aria-pressed={c === cur} onClick={() => open1(c.key)}>
               <span className="mf-head"><b>{c.no}</b><Whose own={c.own} /></span>
               <span><Amount card={c} /><span className="mf-who">{[c.who, c.variety !== c.no && c.variety].filter(Boolean).join(", ") || t("track.paddy")}</span></span>
               <span className="mf-road"><Status card={c} /><Bar card={c} /></span>
@@ -136,7 +141,7 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
         </div>
       )}
       {cur && (
-        <Panel key={`${cur.key}:${cur.stage}`} card={cur} tools={tools} said={said} onClose={close} onSaid={setSaid} onDone={(no, text) => { setSaid(text); setSel(no); }}
+        <Panel key={`${cur.key}:${cur.stage}`} card={cur} tools={tools} said={said} slide={slide} onClose={close} onSaid={setSaid} onDone={(no, text) => { setSlide(false); setSaid(text); setSel(no); }}
           pos={at >= 0 ? t("floor.pos", { n: at + 1, of: shown.length }) : cur.no} go={shown.length > 1 ? go : null} />
       )}
     </div>
@@ -144,8 +149,8 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
 }
 
 /** One card's details over the board: where it is, the next job, its paddy, money and history. Full screen on a phone. */
-function Panel({ card, tools, pos, go, said, onClose, onSaid, onDone }: {
-  card: FloorCard; tools: Tools; pos: string; go: ((by: number) => void) | null; onClose: () => void; said: string; onSaid: (text: string) => void; onDone: (no: string, text: string) => void;
+function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDone }: {
+  card: FloorCard; tools: Tools; pos: string; go: ((by: number) => void) | null; onClose: () => void; said: string; slide: boolean; onSaid: (text: string) => void; onDone: (no: string, text: string) => void;
 }) {
   const t = useTranslations("mill");
   const [form, setForm] = useState<"job" | "direct" | null>(null);
@@ -157,6 +162,16 @@ function Panel({ card, tools, pos, go, said, onClose, onSaid, onDone }: {
   /** Part of the job is done; the card may still have more of it. */
   const stay = (_: string, text: string) => { onSaid(text); setForm(null); };
   const stepName = (k: string) => t(k === "handBack" ? "floor.handBack" : `track.${k}`);
+
+  /** Out the way it came in, and quicker; at once where motion is turned down. */
+  const leaving = useRef(false);
+  const onClose = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    if (!box.current || matchMedia("(prefers-reduced-motion: reduce)").matches) return shut();
+    const out = box.current.animate({ transform: "translateX(40px)", opacity: 0 }, { duration: 160, easing: "cubic-bezier(0.55, 0, 1, 0.45)", fill: "forwards" });
+    out.onfinish = shut;
+  };
 
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, []);
   useEffect(() => {
@@ -172,7 +187,7 @@ function Panel({ card, tools, pos, go, said, onClose, onSaid, onDone }: {
 
   const jobText = <><Pic lane={JOB_LANE[card.stage]} size={20} /><span><Words text={t(`floor.job.${card.stage}`)} /></span><ArrowRight size={18} aria-hidden="true" /></>;
   return (
-    <section ref={box} tabIndex={-1} className="mf-panel" aria-label={t("floor.details", { no: card.no })}>
+    <section ref={box} tabIndex={-1} className={`mf-panel${slide ? " slide" : ""}${said ? " moved" : ""}`} aria-label={t("floor.details", { no: card.no })}>
       <header className="mf-panel-top">
         <span>{pos}</span>
         {go && <>
@@ -202,7 +217,7 @@ function Panel({ card, tools, pos, go, said, onClose, onSaid, onDone }: {
           </ol>
           <p className="mf-fact"><b>{stepName(s.key)}:</b> {s.fact} {s.at && <span>{s.at}</span>}</p>
         </div>
-        {said && <Said text={said} />}
+        {said && <Said key={said} text={said} />}
         <div className="mf-job">
           {job.do === "open" ? <Link href={job.href} className="mf-go">{jobText}</Link>
             : <button type="button" className="mf-go" aria-expanded={form === "job"} onClick={() => setForm(form === "job" ? null : "job")}>{jobText}</button>}

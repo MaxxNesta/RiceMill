@@ -210,7 +210,7 @@ export function IntakeForm({ suppliers, customers, varieties, rule, channels, ow
         </Extra>
         <Miss text={miss} />
         <div className="ml-form-foot">
-          <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{own ? t("in.title") : t("in.custSubmit")}</button>
+          <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={!ready || post.pending}>{own ? t("in.title") : t("in.custSubmit")}</button>
           <PostStatus post={post} />
         </div>
       </form>
@@ -320,7 +320,7 @@ export function DryingForm({ sources, floor, dryers, now }: { sources: Source[];
         </div>}
         <Miss text={miss} />
         <div className="ml-form-foot">
-          <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{t("dr.startSubmit")}</button>
+          <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={!ready || post.pending}>{t("dr.startSubmit")}</button>
           <PostStatus post={post} />
         </div>
         <PostResult post={post} what="" href={null} />
@@ -378,7 +378,7 @@ export function UnloadForm({ d, now, onDone }: { d: DryerLoad; now: string; onDo
       <Miss text={m <= 0 ? t("floor.miss.moisture") : out <= 0 ? t("act.noWeight") : m >= d.moistureIn ? t("fb.notDrier", { m: d.moistureIn })
         : typed !== null && Math.abs(out - expected) > expected * 0.05 ? t("fb.oddWeight", { kg: nf(expected) }) : ""} />
       <div className="ml-form-foot">
-        <button type="submit" className="ml-btn" disabled={post.pending || out <= 0 || m <= 0}>{t("dr.finish")}</button>
+        <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={post.pending || out <= 0 || m <= 0}>{t("dr.finish")}</button>
         <PostStatus post={post} />
       </div>
     </form>
@@ -469,7 +469,7 @@ export function MillingForm({ sources, dried, open, recovery, bagKg, now }: {
           <label className="ml-field">{t("plan.start")}<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
         </div>
         <div className="ml-form-foot">
-          <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{t("plan.submit")}</button>
+          <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={!ready || post.pending}>{t("plan.submit")}</button>
           <PostStatus post={post} />
         </div>
         <PostResult post={post} what="" href="/production/output" hrefLabel={t("out.title")} />
@@ -600,7 +600,7 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
         )}
         <Miss text={head <= 0 ? t("act.noRice") : pct > 75 ? t("fb.oddYield", { pct: pct.toFixed(0) }) : ""} />
         <div className="ml-form-foot">
-          <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{own ? t("out.submit") : t("out.charge")}</button>
+          <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={!ready || post.pending}>{own ? t("out.submit") : t("out.charge")}</button>
           <PostStatus post={post} />
         </div>
       </form>
@@ -715,7 +715,7 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
         </div>
         <PackBlock max={max} n={n} bag={bag} />
         <div className="ml-form-foot">
-          <button type="submit" className="ml-btn" disabled={!ready || post.pending || (!!bag && n > bag.onHand)}>{t("pk.submit")}</button>
+          <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={!ready || post.pending || (!!bag && n > bag.onHand)}>{t("pk.submit")}</button>
           <PostStatus post={post} />
         </div>
       </form>

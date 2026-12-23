@@ -72,7 +72,7 @@ export function HandBack({ cust, bagKg, onDone }: { cust: Pick<CustomerPaddy, "i
       <Miss text={total <= 0 ? t("cust.fillIn") : ""} />
       {over && <p className="ml-err">{t("cust.overOwed")}</p>}
       <div className="ml-form-foot">
-        <button type="submit" className="ml-btn" disabled={total <= 0 || over || post.pending}>{t("cust.handBack")}</button>
+        <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={total <= 0 || over || post.pending}>{t("cust.handBack")}</button>
         {done && !post.pending ? <span role="status" className="ml-quiet">{t("cust.handedBack")}</span> : <PostStatus post={post} />}
       </div>
     </form>

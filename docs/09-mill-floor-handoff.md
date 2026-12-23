@@ -64,6 +64,12 @@ screens follow; keep to them when adding one:
 - After a save, a sentence says what was saved and what comes next. It stays in
   the panel. A refusal in English is led by "not saved" in Burmese.
 - Burmese text on the floor is 14.5 px or larger, line height 1.7.
+- Motion answers a question, or it is left out: a tap presses the button in, a
+  spinner turns while saving, a tick is drawn and the finished step fills when
+  saved, the moved card is ringed once, a refusal nudges, what opens comes from
+  where it was opened. One curve, under a third of a second for anything a
+  worker waits through, plain CSS with no library, and nothing moves under
+  "reduce motion". No bounce, no counting numbers.
 
 Read for this: Medhi and others, "Designing Mobile Interfaces for Novice and
 Low-Literacy Users" (pictures, local language, few levels, no typed text);
@@ -77,6 +83,11 @@ paddy and for a customer in cash, in kind and part kind; packing without empty
 bags; part and full hand-back; cancel; rice bags bought and paid in full in
 cash. The customer invoice has a line for each fee. `node scripts/check.mjs`
 holds all invariants. Type check, lint and `npm run i18n:check` pass.
+
+`npx impeccable detect` (owner asked for it) on the floor, intake, drying,
+packing and records: contrast, a name cut off, small text and a box in a box
+were fixed. Left on purpose: the pulse on a running stage (the owner's idea),
+the stripes that mean "skipped", and the app's typeface.
 
 ## What is left
 

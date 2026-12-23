@@ -347,7 +347,7 @@ body:has(.fx)::before {
 
 .ml {
   --seg-head: light-dark(rgba(28, 27, 22, 0.92), rgba(255, 255, 255, .92)); --seg-broken: light-dark(rgba(18, 138, 36, 0.75), rgba(181, 253, 206, .75)); --seg-bran: light-dark(rgba(28, 27, 22, 0.42), rgba(255, 255, 255, .42));
-  --seg-husk: light-dark(rgba(28, 27, 22, 0.22), rgba(255, 255, 255, .22)); --warn: light-dark(#A86F00, #F2B84B); --ok: var(--mill-green);
+  --seg-husk: light-dark(rgba(28, 27, 22, 0.22), rgba(255, 255, 255, .22)); --warn: light-dark(#8F5E00, #F2B84B); --ok: var(--mill-green);
   color: var(--t1); padding: 8px 4px 40px; font-family: var(--font-ui), var(--font-myanmar), system-ui, sans-serif;
 }
 .ml a { color: inherit; }
@@ -1057,7 +1057,8 @@ body:has(.fx)::before {
 .ml .ml-rule-link { color: var(--t2); text-decoration: underline; text-underline-offset: 3px; }
 .ml .ml-rule-link:hover { color: var(--t1); }
 @media (max-width: 700px) { .ml-switch.ml-col label { grid-template-columns: 1fr; gap: 2px; } }
-.ml-fields .ml-choice .ml-switch b { white-space: nowrap; }
+.ml-fields .ml-choice .ml-switch b { overflow-wrap: anywhere; }
+@media (min-width: 821px) { .ml .ml-choice-sm:not(.ml-seg) .ml-switch:not(.ml-col) { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
 
 /* ---- the two mill rules: a small switch under the title */
 .ml-subtabs { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 18px; border-radius: 14px; background: var(--well); box-shadow: var(--dent); }
@@ -1307,7 +1308,6 @@ body:has(.fx)::before {
 .ml .mf-dot.live::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: mf-ring 1.6s ease-out infinite; }
 @keyframes mf-ring { from { transform: scale(1); opacity: .7; } to { transform: scale(2.6); opacity: 0; } }
 @keyframes mf-glow { 50% { opacity: .45; } }
-@keyframes mf-in { from { transform: translateX(40px); opacity: 0; } }
 .ml .mf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
 .ml .mf-card { display: grid; gap: 12px; align-content: start; min-width: 0; padding: 14px 16px; text-align: left; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
 .ml .mf-card:hover { border-color: var(--ink); }
@@ -1332,7 +1332,7 @@ body:has(.fx)::before {
 .ml .mf-next b { flex: 1; min-width: 0; line-height: 1.4; }
 .ml .mf-empty { padding: 40px 16px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--r-lg); }
 
-.ml .mf-panel { display: block; position: fixed; z-index: 60; top: 12px; right: 12px; bottom: 12px; width: 430px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 50px rgb(0 0 0 / .24); animation: mf-in .2s ease-out; }
+.ml .mf-panel { display: block; position: fixed; z-index: 60; top: 12px; right: 12px; bottom: 12px; width: 430px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 50px rgb(0 0 0 / .24); }
 .ml .mf-panel:focus { outline: none; }
 .ml .mf-panel-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 18px; background: var(--surface); border-bottom: 1px solid var(--line-soft); }
 .ml .mf-panel-top > span { flex: 1; font-size: 13px; color: var(--muted); }
@@ -1362,7 +1362,7 @@ body:has(.fx)::before {
 .ml .mf-steps li:not(:has(i.now, i.done)) .mf-pic { opacity: .45; }
 .ml .mf .mf-go .mf-pic { color: inherit; }
 /* What was just saved, and what comes next. */
-.ml .mf-said { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-left: 4px solid #2E9E4F; border-radius: 4px 10px 10px 4px; background: light-dark(#EEF7F0, #17281C); font-size: 15px; font-weight: 600; }
+.ml .mf-said { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 10px; background: light-dark(#EEF7F0, #17281C); font-size: 15px; font-weight: 600; }
 .ml .mf-said svg { flex: none; margin-top: 3px; color: light-dark(#17602A, #8FD9A4); }
 .ml .mf-fact { margin: 8px 0 0; font-size: 14px; }
 .ml .mf-fact span { color: var(--muted); }
@@ -1419,7 +1419,7 @@ body:has(.fx)::before {
   .ml .mf-cards { grid-template-columns: minmax(0, 1fr); }
   .ml .mf-panel { inset: var(--navbar-h) 0 0; width: auto; max-width: none; border: 0; border-radius: 0; box-shadow: none; }
 }
-@media (prefers-reduced-motion: reduce) { .ml .mf-panel, .ml :is(.mf-dot, .mf-pic).live::after, .ml .mf i.now.run { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .ml :is(.mf-dot, .mf-pic).live::after, .ml .mf i.now.run { animation: none; } }
 /* Counts of bags and kg: on a phone the product names its own line, over its two boxes. */
 .ml .ml-count-grid .ml-input-unit input { padding-right: 52px; }
 .ml .ml-count-grid .ml-input-unit i { right: 12px; font-size: 14px; }
@@ -1493,7 +1493,8 @@ body:has(.fx)::before {
   .ml .mf-job :is(.ml-floor-form, .ml-handback) { padding: 20px 16px; }
 }
 /* On every floor form: the folded questions, and what is still missing, beside the button that waits for it. */
-.ml .ml-extra { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 0 14px; }
+.ml .ml-extra { border: solid var(--line); border-width: 1px 0; }
+.ml .ml-field small { font-size: 13px; }
 .ml .ml-extra > summary { font-size: 14px; font-weight: 500; }
 .ml .ml-extra > .ml-fields { padding-bottom: 14px; }
 .ml .ml-miss svg { flex: none; margin-top: 3px; }
@@ -1515,3 +1516,46 @@ body:has(.fx)::before {
   html.mf-open .mf-panel { position: absolute; inset: 0; width: auto; max-width: none; overflow: visible; border: 0; box-shadow: none; }
   html.mf-open :is(.mf-panel-top, .mf-job, .mf-more, .mf-note) { display: none; }
 }
+/* Motion (owner, 2026-12-23). Each one answers a question: was my tap taken, is it saving, was it saved, where did the paddy go.
+   One curve, under a third of a second, nothing waits for it, and none of it for people who turn motion down. */
+@media (prefers-reduced-motion: no-preference) {
+  .ml { --mo: cubic-bezier(.23, 1, .32, 1); }
+  /* A tap is taken at once. */
+  .ml :is(.ml-btn, .mf button, .mf-go) { transition: scale .2s var(--mo), background-color .16s var(--mo), border-color .16s var(--mo), color .16s var(--mo), box-shadow .16s var(--mo); }
+  .ml :is(.ml-btn, .mf button, .mf-go):active:not(:disabled) { scale: .97; transition-duration: .09s; }
+  .ml .mf .mf-card:active { scale: .985; }
+  .ml .mf-steps button:active:not(:disabled) { scale: 1; }
+  .ml .mf-card .mf-next > svg:last-child { transition: translate .2s var(--mo); }
+  .ml .mf-go > svg:last-child, .ml :is(.mf-fold, .ml-extra) > summary::after { transition: transform .2s var(--mo); }
+  /* Saving. */
+  .ml .ml-btn[aria-busy="true"]::before { content: ""; flex: none; width: 18px; height: 18px; margin-right: 10px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: mf-spin .7s linear infinite; }
+  /* Saved: the tick is drawn, the step just finished fills, and the card is ringed once on the board. */
+  .ml .mf-said { animation: mf-rise .24s var(--mo) backwards; }
+  .ml .mf-said svg path { stroke-dasharray: 24; animation: mf-draw .32s .12s var(--mo) backwards; }
+  .ml .mf-panel.moved .mf-steps li:has(+ li i.now) i.done { transform-origin: left; animation: mf-fill .45s .1s var(--mo) backwards; }
+  .ml .mf-card.moved { animation: mf-found 1.4s ease-out; }
+  /* Not saved. */
+  .ml .ml-form-foot .ml-err { animation: mf-nudge .3s ease-in-out; }
+  .ml .ml-miss { animation: mf-rise .2s var(--mo) backwards; }
+  /* What opens comes from where it was opened. */
+  .ml .mf-panel.slide { animation: mf-in .28s var(--mo); }
+  .ml .mf-panel:not(.slide) .mf-panel-body { animation: mf-fade .2s var(--mo); }
+  .ml .mf-job > :is(form, .ml-handback) { animation: mf-drop .22s var(--mo); }
+  .ml :is(.mf-fold, .ml-extra)[open] > :not(summary) { animation: mf-drop .2s var(--mo); }
+  .ml .mf-lanes b { animation: mf-rise .2s var(--mo); }
+  .ml .mf-cards { animation: mf-rise .22s var(--mo); }
+}
+/* Turned down, nothing moves; what was saved still fades in. */
+@media (prefers-reduced-motion: reduce) { .ml .mf-said { animation: mf-fade .2s linear; } }
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .ml .mf-card:hover .mf-next > svg:last-child { translate: 4px 0; }
+}
+@keyframes mf-in { from { transform: translateX(40px); opacity: 0; } }
+@keyframes mf-rise { from { transform: translateY(8px); opacity: 0; } }
+@keyframes mf-drop { from { transform: translateY(-8px); opacity: 0; } }
+@keyframes mf-fade { from { opacity: 0; } }
+@keyframes mf-draw { from { stroke-dashoffset: 24; } }
+@keyframes mf-fill { from { transform: scaleX(0); } }
+@keyframes mf-spin { to { rotate: 360deg; } }
+@keyframes mf-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+@keyframes mf-found { 0%, 60% { box-shadow: 0 0 0 4px #2E9E4F; } }

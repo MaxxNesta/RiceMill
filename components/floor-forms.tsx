@@ -23,7 +23,7 @@ const sourceOf = (j: Job<"load">, kg: number): BatchSource => (j.own ? { itemId:
 
 /** `miss` says what is still to fill in; the button waits for it. */
 function Submit({ text, off, miss = "", post }: { text: string; off: boolean; miss?: string; post: ReturnType<typeof usePost> }) {
-  return <><Miss text={miss} /><div className="ml-form-foot"><button type="submit" className="ml-btn" disabled={off || !!miss || post.pending}>{text}</button><PostStatus post={post} /></div></>;
+  return <><Miss text={miss} /><div className="ml-form-foot"><button type="submit" className="ml-btn" aria-busy={post.pending} disabled={off || !!miss || post.pending}>{text}</button><PostStatus post={post} /></div></>;
 }
 
 /** One of a few, as big buttons: every choice is seen at once, no list to open. */
