@@ -1,0 +1,211 @@
+import { getTranslations } from "next-intl/server";
+import { sql } from "./db";
+import {
+  batchFees, batchOutputs, dryingHistory, freeSources, localNow, looseRice, millingHistory, packingHistory,
+  type BatchFees, type DryingRecord, type MillingRecord, type OutputLine, type Packable,
+} from "./mill-batches";
+import { customerPaddy, millMasters, tollRule } from "./paddy";
+import type { TollRule } from "./toll-rules";
+
+/**
+ * The mill floor (/production): one card for each lot or batch still on its
+ * way through the mill, with everything its side panel shows. All of it is
+ * worked out from the batch rows and the documents they posted; nothing is
+ * kept for the board.
+ */
+
+export const LANES = ["intake", "drying", "milling", "packing", "dispatch"] as const;
+export type Lane = (typeof LANES)[number];
+export type FloorStage = "waiting" | "inDryer" | "toPlan" | "toMill" | "inMill" | "toPack" | "toHandBack";
+export type StepState = "done" | "skip" | "now" | "next";
+export type FloorStep = { key: string; lane: Lane; state: StepState; fact: string; at: string };
+/** The next job. A form opens in the panel; a page opens by its address. */
+export type FloorJob =
+  | { do: "load"; own: boolean; id: string; maxKg: number; kgPerTin: number }
+  | { do: "unload"; id: string; kg: number; moistureIn: number }
+  | { do: "plan"; dryingId: string; kg: number }
+  | { do: "pack"; batchId: string; items: Packable["items"] }
+  | { do: "open"; href: string };
+export type FloorRow = { k: string; v: string; strong?: boolean };
+export type FloorCard = {
+  key: string;
+  /** Every number this paddy goes by, so a new number still finds its card. */
+  nos: string[];
+  no: string; own: boolean; who: string; variety: string;
+  stage: FloorStage; lane: Lane; running: boolean;
+  kg: number; tins: number | null; unit: "paddy" | "rice" | "loose";
+  at: number; steps: FloorStep[]; job: FloorJob;
+  cancel: { kind: "drying" | "milling"; id: string } | null;
+  facts: FloorRow[]; money: FloorRow[]; moneyNote: string | null;
+  links: { label: string; href: string }[];
+  history: { at: string; name: string; text: string }[];
+};
+
+const LANE: Record<FloorStage, Lane> = {
+  waiting: "intake", inDryer: "drying", toPlan: "drying", toMill: "milling", inMill: "milling", toPack: "packing", toHandBack: "dispatch",
+};
+const STEP_LANE: Record<string, Lane> = { weigh: "intake", drying: "drying", milling: "milling", packing: "packing", dispatch: "dispatch", handBack: "dispatch" };
+const nf = (v: number) => Math.round(v).toLocaleString("en-US");
+const byProduct = (l: OutputLine) => !l.product?.startsWith("head");
+
+export async function millFloor(co: string, my: boolean, seeCost: boolean): Promise<FloorCard[]> {
+  const [t, free, loads, batches, loose, packs, customers, fees, rule, masters] = await Promise.all([
+    getTranslations("mill"), freeSources(sql, co, my), dryingHistory(co, my), millingHistory(co, my), looseRice(sql, co, my),
+    packingHistory(co, my), customerPaddy(co, my), batchFees(co), tollRule(co), millMasters(co, my),
+  ]);
+  const now = localNow().replace("T", " ");
+  const kg = (v: number) => `${nf(v)} ${t("unit.kg")}`, mmk = (v: number) => `${nf(v)} ${t("unit.mmk")}`;
+  const when = (s: string | null | undefined) => {
+    if (!s) return "";
+    const day = new Date(`${s.slice(0, 10)}T00:00:00Z`).toLocaleDateString(my ? "my-MM" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+    return s.length > 10 ? `${day}, ${s.slice(11, 16)}` : day;
+  };
+  const lots = new Map(customers.flatMap((c) => c.lots.map((l) => [l.no, l] as const)));
+  const loadOf = new Map(loads.map((d) => [d.no, d]));
+  const looseOf = new Map(loose.map((b) => [b.batchId, b]));
+  const owed = new Map(customers.map((c) => [c.id, c]));
+  const costOf = new Map(masters.varieties.map((v) => [v.name, v.costPerKg]));
+  const nameOf = (label: string) => label.slice(0, label.lastIndexOf(", "));
+
+  const open = batches.flatMap((b): { b: MillingRecord; stage: FloorStage }[] => {
+    if (b.status === "cancelled") return [];
+    // Nobody records the moment a run starts, so it counts as running from its planned start.
+    if (b.status === "planned") return [{ b, stage: b.startsAt <= now ? "inMill" : "toMill" }];
+    if (b.own) return looseOf.has(b.id) ? [{ b, stage: "toPack" }] : [];
+    // shortcut: hand-backs are recorded per customer, not per batch, so a customer's batch leaves the floor once nothing is owed to them.
+    return (owed.get(b.customerId ?? "")?.riceDueKg ?? 0) > 0 ? [{ b, stage: "toHandBack" }] : [];
+  });
+  const outputs = await batchOutputs(co, my, open.filter((x) => x.b.status === "milled").map((x) => x.b));
+
+  type Road = { own: boolean; who: string; variety: string; lotNo: string | null; kg: number; tins: number | null; load?: DryingRecord; b?: MillingRecord };
+  /** What each step says, and when it happened. */
+  const told = (x: Road): Record<string, { fact: string; at: string }> => {
+    const lot = x.lotNo ? lots.get(x.lotNo) : undefined, d = x.load, b = x.b;
+    const packed = b ? packs.filter((p) => p.batchNo === b.no) : [];
+    const left = b ? looseOf.get(b.id)?.items.reduce((s, i) => s + i.looseKg, 0) ?? 0 : 0;
+    const paddy = b ? b.dryKg ?? b.kg : 0;
+    return {
+      weigh: x.own ? { fact: t("floor.fromStore", { kg: nf(x.kg) }), at: "" }
+        : { fact: lot ? t("floor.brought", { tins: nf(lot.tins), kg: nf(lot.kg) }) : kg(x.kg), at: when(lot?.receivedOn) },
+      drying: d ? (d.dryKg
+          ? { fact: t("floor.dried", { kg: nf(d.dryKg), dryer: d.dryer, m: d.moistureOut ?? "" }), at: when(d.endedAt) }
+          : { fact: t("floor.inDryer", { dryer: d.dryer, m: d.moistureIn }), at: when(d.startedAt) })
+        : { fact: b ? t("stepx.noDry") : t("floor.nextStep"), at: "" },
+      milling: !b ? { fact: t(d?.dryKg ? "floor.nextStep" : "step.notYet"), at: "" }
+        : b.riceKg != null && b.closedAt ? { fact: t("stepx.milled", { rice: nf(b.riceKg), pct: ((b.riceKg / paddy) * 100).toFixed(1) }), at: when(b.closedAt) }
+        : { fact: `${t(b.startsAt <= now ? "floor.onLine" : "floor.plannedOn", { line: t("lineName", { n: b.line }) })}${b.operator ? ` ${b.operator}.` : ""}`, at: when(b.startsAt) },
+      packing: b?.closedAt ? { fact: t("stepx.packed", { packed: nf(b.packedKg), loose: nf(left) }), at: when(packed[0]?.date) } : { fact: t("step.notYet"), at: "" },
+      dispatch: { fact: t("step.notYet"), at: "" },
+      handBack: b?.closedAt ? { fact: t("floor.owed", { kg: nf(owed.get(b.customerId ?? "")?.riceDueKg ?? 0), name: x.who }), at: "" } : { fact: t("step.notYet"), at: "" },
+    };
+  };
+  const road = (x: Road, at: number, skipDry = false): FloorStep[] => {
+    const say = told(x);
+    return (x.own ? ["weigh", "drying", "milling", "packing", "dispatch"] : ["weigh", "drying", "milling", "handBack"]).map((key, i) => ({
+      key, lane: STEP_LANE[key], ...say[key],
+      state: i < at ? (key === "drying" && skipDry ? "skip" : "done") : i === at ? "now" : "next",
+    }));
+  };
+  /** Newest first: only what has a time. */
+  const history = (steps: FloorStep[], x: Road) => [
+    ...steps.filter((s) => s.at && s.key !== "packing" && s.state !== "next")
+      .map((s) => ({ at: s.at, name: t(s.key === "handBack" ? "floor.handBack" : `track.${s.key}`), text: s.fact })),
+    ...[...packs].reverse().filter((p) => x.b && p.batchNo === x.b.no)
+      .map((p) => ({ at: when(p.date), name: t("track.packing"), text: `${p.no}: ${t("batch.event.packed", { v: nf(p.bags) })}, ${p.size}` })),
+  ].reverse();
+
+  const facts = (x: Road, out: OutputLine[] = []): FloorRow[] => {
+    const d = x.load, b = x.b, paddy = b ? b.dryKg ?? b.kg : 0;
+    return [
+      { k: t("batch.paddyIn"), v: `${kg(x.kg)}${x.tins ? ` (${nf(x.tins)} ${t("unit.tins")})` : ""}` },
+      ...(d?.dryKg ? [{ k: t("floor.afterDrying"), v: kg(d.dryKg) }] : []),
+      ...(d ? [{ k: t("rec.moisture"), v: d.moistureOut != null ? t("floor.moistFromTo", { a: d.moistureIn, b: d.moistureOut }) : `${d.moistureIn}%` }] : []),
+      ...(b ? [{ k: t("plan.line"), v: `${t("lineName", { n: b.line })}, ${t(`plan.${b.shift}`)}${b.operator ? `, ${b.operator}` : ""}` }] : []),
+      ...out.map((l) => ({ k: l.name ?? t(`pname.${l.product}`), v: kg(l.kg) })),
+      ...(b?.riceKg != null ? [{ k: t("prod.recovery"), v: `${((b.riceKg / paddy) * 100).toFixed(1)}%` }] : []),
+      ...(b?.closedAt && !x.own ? [{ k: t("floor.owedAll", { name: x.who }), v: kg(owed.get(b.customerId ?? "")?.riceDueKg ?? 0), strong: true }] : []),
+    ];
+  };
+
+  const FEES = ["drying", "milling", "labour"] as const;
+  /** The three fees before the batch is milled: by the rule, as far as they are known. */
+  const expected = (x: Road, tins: number, pooled: boolean): FloorRow[] => FEES.map((f) => {
+    const rate = { drying: rule.dryingFee, milling: rule.rate, labour: rule.labourFee }[f];
+    const v = !rate ? t("floor.notSet")
+      : f === "milling" && rule.basis !== "paddyTin" ? t(`floor.per.${rule.basis}`, { v: nf(rate) })
+      : f === "drying" && x.b && !x.load ? t("floor.notDried")
+      : pooled || (f === "drying" && !x.load) ? t("floor.per.paddyTin", { v: nf(rate) })
+      : t("floor.about", { v: nf(roundKs(rule, tins * rate)) });
+    return { k: t(`fee.line.${f}`), v };
+  });
+  const money = (x: Road, tins: number, out: OutputLine[], pooled = false): Pick<FloorCard, "money" | "moneyNote"> => {
+    const f: BatchFees | undefined = x.b && fees.get(x.b.id);
+    const feeRows: FloorRow[] = f ? FEES.map((k) => ({ k: t(`fee.line.${k}`), v: mmk(f[k]) })) : [];
+    if (!x.own) return f ? {
+      money: [...feeRows, ...(f.kept ? [{ k: t("floor.kept"), v: mmk(f.kept) }] : []), { k: t("floor.paid"), v: mmk(f.paid) }, { k: t("floor.toCollect"), v: mmk(f.due), strong: true }],
+      moneyNote: null,
+    } : { money: expected(x, tins, pooled), moneyNote: t("floor.billLater") };
+    const milled = !!x.b?.closedAt;
+    const cost = milled ? out.reduce((s, l) => s + (l.value ?? 0), 0) : x.kg * (costOf.get(x.variety) ?? 0);
+    const by = out.filter(byProduct).reduce((s, l) => s + (l.value ?? 0), 0);
+    const all = f ? f.drying + f.milling + f.labour : 0;
+    return {
+      money: [
+        ...(seeCost ? [{ k: t("floor.paddyCost"), v: mmk(cost) }] : []),
+        ...(seeCost && by ? [{ k: t("floor.lessBy"), v: `− ${mmk(by)}` }] : []),
+        ...(milled ? feeRows : expected(x, tins, pooled)),
+        ...(seeCost && milled && x.b?.riceKg ? [{ k: t(f ? "floor.riceCostFees" : "floor.riceCost"), v: mmk((cost - by + all) / x.b.riceKg), strong: true }] : []),
+      ],
+      moneyNote: t("floor.ownFees"),
+    };
+  };
+
+  const card = (stage: FloorStage, x: Road, at: number, tins: number, extra: Pick<FloorCard, "key" | "nos" | "no" | "job" | "cancel" | "links"> & { amount: number; unit: FloorCard["unit"]; pooled?: boolean }): FloorCard => {
+    const { amount, unit, pooled, ...rest } = extra, out = (x.b && outputs.get(x.b.id)) ?? [];
+    const steps = road(x, at, !!x.b && !x.load);
+    return {
+      ...rest, own: x.own, who: x.own ? "" : x.who, variety: x.variety, stage, lane: LANE[stage], running: stage === "inDryer" || stage === "inMill",
+      kg: amount, tins: x.tins, unit, at, steps, facts: facts(x, out), ...money(x, tins, out, pooled), history: history(steps, x),
+    };
+  };
+  const lotLink = (no: string | null) => (no ? [{ label: no, href: `/production/intake/history?q=${encodeURIComponent(no)}` }] : []);
+
+  return [
+    // Weighed in and free: the mill's own by variety (its paddy is pooled), each customer lot's tins not yet set aside.
+    ...free.map((s) => {
+      const amount = s.own ? s.freeKg : s.freeTins * s.kgPerTin, no = s.own ? s.variety : s.lotNo;
+      return card("waiting", { own: s.own, who: s.own ? "" : s.customer, variety: s.variety, lotNo: s.own ? null : s.lotNo, kg: amount, tins: s.own ? null : s.freeTins }, 1,
+        amount / s.kgPerTin, {
+          key: s.own ? `own:${s.itemId}` : `lot:${s.lotId}`, nos: [no], no, amount, unit: "paddy", pooled: s.own, cancel: null,
+          job: { do: "load", own: s.own, id: s.own ? s.itemId : s.lotId, maxKg: amount, kgPerTin: s.kgPerTin },
+          links: s.own ? [{ label: t("rec.intake"), href: `/production/intake/history?q=${encodeURIComponent(s.variety)}` }] : lotLink(s.lotNo),
+        });
+    }),
+    ...loads.filter((d) => d.status === "drying" || d.status === "dried").sort((a, b) => a.startedAt.localeCompare(b.startedAt)).map((d) => {
+      const dry = d.dryKg != null;
+      return card(dry ? "toPlan" : "inDryer", { own: d.own, who: d.own ? "" : nameOf(d.label), variety: d.variety, lotNo: d.lotNo, kg: d.kg, tins: d.tins, load: d }, dry ? 2 : 1,
+        d.tins ?? d.kg / d.kgPerTin, {
+          key: d.id, nos: [d.no, d.lotNo ?? ""], no: d.lotNo ?? d.no, amount: d.dryKg ?? d.kg, unit: "paddy", cancel: { kind: "drying", id: d.id },
+          job: dry ? { do: "plan", dryingId: d.id, kg: d.dryKg! } : { do: "unload", id: d.id, kg: d.kg, moistureIn: d.moistureIn },
+          links: [...lotLink(d.lotNo), { label: d.no, href: `/production/drying/history?q=${encodeURIComponent(d.no)}` }],
+        });
+    }),
+    ...open.sort((a, b) => a.b.startsAt.localeCompare(b.b.startsAt)).map(({ b, stage }) => {
+      const left = looseOf.get(b.id), planned = b.status === "planned";
+      const looseKg = left?.items.reduce((s, i) => s + i.looseKg, 0) ?? 0;
+      return card(stage, { own: b.own, who: b.own ? "" : nameOf(b.label), variety: b.variety, lotNo: b.lotNo, kg: b.kg, tins: b.tins, b, load: b.dryNo ? loadOf.get(b.dryNo) : undefined },
+        planned ? 2 : 3, b.tins ?? b.kg / b.kgPerTin, {
+          key: b.id, nos: [b.no, b.dryNo ?? "", b.lotNo ?? ""], no: b.lotNo ?? b.no,
+          amount: stage === "toPack" ? looseKg : b.riceKg ?? b.dryKg ?? b.kg, unit: stage === "toPack" ? "loose" : planned ? "paddy" : "rice",
+          cancel: planned ? { kind: "milling", id: b.id } : null,
+          job: planned ? { do: "open", href: `/production/output?batch=${encodeURIComponent(b.no)}` }
+            : left ? { do: "pack", batchId: b.id, items: left.items }
+            : { do: "open", href: `/production/customers?customer=${b.customerId}` },
+          links: [...lotLink(b.lotNo), ...(b.dryNo ? [{ label: b.dryNo, href: `/production/drying/history?q=${encodeURIComponent(b.dryNo)}` }] : []),
+            { label: b.no, href: `/production/${b.no}` }, ...(b.docId ? [{ label: b.docNo ?? "", href: `/documents/${b.docId}` }] : [])],
+        });
+    }),
+  ];
+}
+
+const roundKs = (r: TollRule, ks: number) => Math.round(ks / r.roundKs) * r.roundKs;

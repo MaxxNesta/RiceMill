@@ -34,6 +34,8 @@ export type TollRule = {
   prices: Record<Keepable, number>;
   /** Ks per basket when the mill dries the customer's paddy; 0 charges nothing. */
   dryingFee: number;
+  /** Ks per basket for the workers who load, carry and spread the customer's paddy; 0 charges nothing. */
+  labourFee: number;
   roundKs: 1 | 10 | 100;
 };
 
@@ -48,6 +50,7 @@ export const DEFAULT_TOLL: TollRule = {
   hybridKeeps: ["bran"],
   prices: { broken: 1200, bran: 500 },
   dryingFee: 0,
+  labourFee: 0,
   roundKs: 10,
 };
 
@@ -60,8 +63,8 @@ export type MilledBatch = { paddyTins: number; headKg: number; brokenKg: number;
 export type TollFee = {
   /** Bags, baskets or kg the fee is counted on. */
   units: number;
-  milling: number; drying: number;
-  /** Milling plus drying: what a cash customer pays. */
+  milling: number; drying: number; labour: number;
+  /** Milling, drying and the workers' fee: what a cash customer pays. */
   cash: number;
   kind: { value: number; pays: number };
   hybrid: { value: number; pays: number };
@@ -74,15 +77,27 @@ export function tollFee(r: TollRule, b: MilledBatch): TollFee {
   const units = r.basis === "paddyTin" ? b.paddyTins : r.basis === "riceBag" ? riceKg / r.bagKg : riceKg;
   const milling = round(r, units * r.rate);
   const drying = b.dried ? round(r, b.paddyTins * r.dryingFee) : 0;
-  const cash = milling + drying;
+  const labour = round(r, b.paddyTins * r.labourFee);
+  const cash = milling + drying + labour;
   const worth = (keeps: Keepable[]) => round(r, keeps.reduce((s, k) => s + (k === "broken" ? b.brokenKg : b.branKg) * r.prices[k], 0));
-  // In kind the kept goods are the whole fee, worth more or less; drying is still owed in cash.
+  // In kind the kept goods are the whole fee, worth more or less; drying and the workers are still owed in cash.
   const kindValue = worth(r.kindKeeps), hybridValue = worth(r.hybridKeeps);
   return {
-    units, milling, drying, cash,
-    kind: { value: kindValue, pays: drying },
+    units, milling, drying, labour, cash,
+    kind: { value: kindValue, pays: drying + labour },
     hybrid: { value: hybridValue, pays: Math.max(0, cash - hybridValue) },
   };
+}
+
+export type FeeParts = { milling: number; drying: number; labour: number };
+
+/** What the customer pays in cash, fee by fee. Goods the mill keeps pay the milling fee first, then the workers, then the drying. */
+export function feeParts(f: TollFee, settle: Settle): FeeParts {
+  if (settle === "kind") return { milling: 0, drying: f.drying, labour: f.labour };
+  let kept = settle === "hybrid" ? f.hybrid.value : 0;
+  const left = (ks: number) => { const paid = Math.min(kept, ks); kept -= paid; return ks - paid; };
+  const milling = left(f.milling), labour = left(f.labour), drying = left(f.drying);
+  return { milling, drying, labour };
 }
 
 /** What is wrong with a rule, as a key under mill.fee.err, or null. */
@@ -99,6 +114,7 @@ export function tollError(r: TollRule): string | null {
   if (r.settles.includes("hybrid") && r.hybridKeeps.length === 0) return "keeps";
   if (!num(r.prices?.broken, 0, 1_000_000) || !num(r.prices?.bran, 0, 1_000_000)) return "prices";
   if (!num(r.dryingFee, 0, 1_000_000)) return "dryingFee";
+  if (!num(r.labourFee, 0, 1_000_000)) return "labourFee";
   if (![1, 10, 100].includes(r.roundKs)) return "rounding";
   return null;
 }

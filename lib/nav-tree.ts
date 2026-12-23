@@ -76,7 +76,7 @@ export function buildNav({ company, user, linked, t, en }: {
       key: "production", label: t("production"), en: en("production"), icon: "production", match: ["/production"],
       groups: [
         group(null, [it("productionBatches", "/production", true), it("customerPaddy", "/production/customers")]),
-        group("millRecords", [it("intakeRecords", "/production/intake/history"), it("dryingRecords", "/production/drying/history"),
+        group("millRecords", [it("allRecords", "/production/records"), it("intakeRecords", "/production/intake/history"), it("dryingRecords", "/production/drying/history"),
           it("packingRecords", "/production/packing/history")]),
         group(null, [it("paddyRule", "/production/settings")]),
       ],

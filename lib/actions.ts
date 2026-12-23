@@ -58,8 +58,8 @@ import {
 import { postOnce, alreadyPosted } from "./idempotency";
 import { serverT } from "./i18n-server";
 import { ruleError, deduct, roundMoney, type PaddyRule } from "./paddy-rules";
-import { tollError, tollFee, type Settle, type TollRule } from "./toll-rules";
-import { paddyRule, tollRule, customerPaddy, MILL_CODES, BACK_KEYS, type BackKg, type MillProduct } from "./paddy";
+import { feeParts, tollError, tollFee, type Settle, type TollRule } from "./toll-rules";
+import { paddyRule, tollRule, customerPaddy, MILL_CODES, FEE_CODES, BACK_KEYS, type BackKg, type MillProduct } from "./paddy";
 import { freeOf, looseRice, nextBatchNo } from "./mill-batches";
 import { priceProblem, withVoucher } from "./price-guard";
 import { earnPoints } from "./members";
@@ -5709,19 +5709,19 @@ export async function saveTollRule(_prev: unknown, fd: FormData): Promise<Action
     if (bad) return { error: (await serverT("mill"))(`fee.err.${bad}` as never) };
     await sql`
       insert into toll_fee_rule (company_id, basis, rate, bag_kg, count_broken, settles, kind_keeps, hybrid_keeps,
-                                 broken_price, bran_price, drying_fee, round_ks)
+                                 broken_price, bran_price, drying_fee, labour_fee, round_ks)
       values (${co}, ${r.basis}, ${r.rate}, ${r.bagKg}, ${r.countBroken}, ${r.settles}, ${r.kindKeeps}, ${r.hybridKeeps},
-              ${r.prices.broken}, ${r.prices.bran}, ${r.dryingFee}, ${r.roundKs})
+              ${r.prices.broken}, ${r.prices.bran}, ${r.dryingFee}, ${r.labourFee}, ${r.roundKs})
       on conflict (company_id) do update set
         basis = excluded.basis, rate = excluded.rate, bag_kg = excluded.bag_kg, count_broken = excluded.count_broken,
         settles = excluded.settles, kind_keeps = excluded.kind_keeps, hybrid_keeps = excluded.hybrid_keeps,
-        broken_price = excluded.broken_price, bran_price = excluded.bran_price, drying_fee = excluded.drying_fee,
+        broken_price = excluded.broken_price, bran_price = excluded.bran_price, drying_fee = excluded.drying_fee, labour_fee = excluded.labour_fee,
         round_ks = excluded.round_ks, updated_at = now()`;
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
   revalidatePath("/production/settings/fee");
-  revalidatePath("/production/output");
+  revalidatePath("/production", "layout");
   return { ok: true };
 }
 
@@ -5824,7 +5824,9 @@ async function millProducts(co: string) {
  * A milling batch is milled (the mill's own paddy): the paddy leaves at its
  * FIFO cost, broken rice and bran come in at the set prices (Mill settings,
  * fee), husk at nothing, and the head rice carries the rest of the cost. The
- * batch number is the run's reference, and posting closes the batch.
+ * batch number is the run's reference, and posting closes the batch. What
+ * drying, milling and the workers cost by the fee rule is kept on the batch,
+ * outside the books.
  */
 export async function millPaddy(x: { key: string; batchId: string; out: MillOut }): Promise<MillResult> {
   await requirePermission("inventory.manage");
@@ -5839,7 +5841,8 @@ export async function millPaddy(x: { key: string; batchId: string; out: MillOut 
     const today = todayLocal();
     r = await postOnce(co, x.key?.slice(0, 100) || null, async (tx) => {
       const [b] = await tx`
-        select b.batch_no, b.item_id, b.kg::float as kg, d.dry_kg::float as dry_kg
+        select b.batch_no, b.item_id, b.kg::float as kg, d.dry_kg::float as dry_kg, b.drying_batch_id is not null as dried,
+               (b.kg / (select iu.factor from item_uom iu join uom u on u.id = iu.uom_id and u.code = 'TIN' where iu.item_id = b.item_id))::float as tins
           from milling_batch b left join drying_batch d on d.id = b.drying_batch_id
          where b.id = ${x.batchId} and b.company_id = ${co} and b.item_id is not null
            and b.closed_at is null and b.cancelled_at is null
@@ -5859,7 +5862,13 @@ export async function millPaddy(x: { key: string; batchId: string; out: MillOut 
         ],
         main: [{ itemId: ids.headA, qty: x.out.headA }, { itemId: ids.headB, qty: x.out.headB }],
       }, tx);
-      await tx`update milling_batch set closed_at = now(), document_id = ${doc.id} where id = ${x.batchId}`;
+      const fee = tollFee(toll, {
+        paddyTins: b.tins ?? 0, headKg: x.out.headA + x.out.headB, brokenKg: x.out.brokenA + x.out.brokenB, branKg: x.out.bran, dried: b.dried,
+      });
+      await tx`
+        update milling_batch set closed_at = now(), document_id = ${doc.id},
+               milling_fee = ${fee.milling}, drying_fee = ${fee.drying}, labour_fee = ${fee.labour}
+         where id = ${x.batchId}`;
       return doc;
     });
   } catch (e) {
@@ -5874,8 +5883,9 @@ export async function millPaddy(x: { key: string; batchId: string; out: MillOut 
 /**
  * A customer's milling batch is milled: the fee by the mill's fee rule, cash
  * on a sales invoice for the milling service; what the mill keeps in kind
- * comes into stock at the set prices, credited to Milling Fee Income. Paddy
- * that went through the dryer pays the drying fee. The customer's paddy and
+ * comes into stock at the set prices, credited to Milling Fee Income. The
+ * invoice names each fee on its own line: milling, drying (paddy that went
+ * through the dryer) and the workers. The customer's paddy and
  * rice are never the mill's stock: the run is recorded against their lot.
  */
 export async function chargeTollFee(x: { key: string; batchId: string; out: MillOut; settle: Settle }): Promise<MillResult> {
@@ -5887,7 +5897,8 @@ export async function chargeTollFee(x: { key: string; batchId: string; out: Mill
     if (!/^[0-9a-f-]{36}$/i.test(x.batchId)) return { error: tm("act.noBatch") };
     const bad = badOut(x.out, Number.MAX_SAFE_INTEGER);
     if (bad) return { error: tm(`act.${bad}` as never) };
-    const [ids, locationId, rule] = await Promise.all([millProducts(co), millWarehouse(co), tollRule(co)]);
+    const [ids, locationId, rule, services] = await Promise.all([millProducts(co), millWarehouse(co), tollRule(co),
+      sql`select id, code from item where company_id = ${co} and code = any(${Object.values(FEE_CODES)})`]);
     if (!ids) return { error: tm("act.noProducts") };
     if (!locationId) return { error: tm("act.noWarehouse") };
     if (!rule.settles.includes(x.settle)) return { error: tm("fee.err.settles") };
@@ -5910,7 +5921,14 @@ export async function chargeTollFee(x: { key: string; batchId: string; out: Mill
       const fee = tollFee(rule, {
         paddyTins: b.tins, headKg: x.out.headA + x.out.headB, brokenKg: x.out.brokenA + x.out.brokenB, branKg: x.out.bran, dried: b.dried,
       });
-      const cash = x.settle === "cash" ? fee.cash : fee[x.settle].pays;
+      const parts = feeParts(fee, x.settle);
+      const service = (code: string) => services.find((s) => s.code === code)?.id as string | undefined;
+      const feeLines = [
+        { itemId: ids.fee, qty: 1, unitPrice: parts.milling },
+        { itemId: service(FEE_CODES.drying), qty: 1, unitPrice: parts.drying },
+        { itemId: service(FEE_CODES.labour), qty: 1, unitPrice: parts.labour },
+      ].filter((l) => l.unitPrice > 0);
+      if (feeLines.some((l) => !l.itemId)) throw new Error(tm("act.noFeeService"));
       const keeps = x.settle === "kind" ? rule.kindKeeps : x.settle === "hybrid" ? rule.hybridKeeps : [];
       const kept = [
         ...(keeps.includes("broken") ? [
@@ -5919,12 +5937,12 @@ export async function chargeTollFee(x: { key: string; batchId: string; out: Mill
         ] : []),
         ...(keeps.includes("bran") ? [{ itemId: ids.bran, qty: x.out.bran, unitCost: rule.prices.bran }] : []),
       ].filter((l) => l.qty > 0 && l.unitCost > 0);
-      if (cash <= 0 && kept.length === 0) throw new Error(tm("act.noFee"));
+      if (feeLines.length === 0 && kept.length === 0) throw new Error(tm("act.noFee"));
       if (kept.length && !income) throw new Error(tm("act.noFeeAccount"));
       const memo = tm("act.feeMemo", { tins: b.tins, lot: b.lot_no });
-      const feeDoc = cash > 0 ? await postSaleWithDelivery({
+      const feeDoc = feeLines.length > 0 ? await postSaleWithDelivery({
         companyId: co, partnerId: b.customer_id, locationId, docDate: today, dueDate: today, memo, reference: b.batch_no,
-        lines: [{ itemId: ids.fee, qty: 1, unitPrice: cash }],
+        lines: feeLines.map((l) => ({ ...l, itemId: l.itemId! })),
       }, tx) : null;
       const adj = kept.length ? await postStockAdjustment({
         companyId: co, locationId, docDate: today, memo, reference: b.batch_no, lines: kept,

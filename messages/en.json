@@ -2,7 +2,7 @@
   "nav": {
     "dashboard": "Dashboard",
     "production": "Production",
-    "productionBatches": "Batches",
+    "productionBatches": "Mill floor",
     "customerPaddy": "Customer paddy",
     "paddyRule": "Mill settings",
     "counterSale": "Counter Sale",
@@ -190,7 +190,8 @@
     "millRecords": "Records",
     "intakeRecords": "Paddy intake",
     "dryingRecords": "Drying",
-    "packingRecords": "Packing"
+    "packingRecords": "Packing",
+    "allRecords": "All batches"
   },
   "shell": {
     "jumpCancel": "Cancel",
@@ -7254,7 +7255,8 @@
       "savedPlain": "Saved.",
       "cancelled": "Cancelled {no}.",
       "handedBack": "Rice handed back to {name}.",
-      "failed": "Not saved: the server could not be reached. Check the connection and try again."
+      "failed": "Not saved: the server could not be reached. Check the connection and try again.",
+      "noFeeService": "The Drying fee and Workers' fee services are missing: products SV-DRY and SV-LABOUR."
     },
     "step": {
       "station": "{station} on the factory",
@@ -7364,7 +7366,7 @@
       "noBatches": "No milling batch is waiting for its output.",
       "batch": "Batch",
       "driedIn": "dried in {no}",
-      "dryingFee": "includes {v} MMK drying"
+      "ownFees": "These fees are this batch's own cost, kept as a record. They are not posted: wages and fuel are already in the monthly expenses."
     },
     "pname": {
       "headA": "White rice A",
@@ -7503,9 +7505,9 @@
       }
     },
     "fee": {
-      "title": "Milling fee",
+      "title": "Milling, drying and workers' fees",
       "rules": "Mill rules",
-      "lead": "What a customer pays to have their own paddy milled. Every customer batch's output uses this rule.",
+      "lead": "What a customer pays to have their own paddy dried and milled: each fee is its own line on their bill. The mill's own batches count the same fees as their cost.",
       "basis": "How the fee is counted",
       "b": {
         "riceBag": "Per bag of rice",
@@ -7559,7 +7561,6 @@
         "paddyTin": "{n} baskets of paddy",
         "riceKg": "{n} kg of rice"
       },
-      "plusDrying": "plus {v} MMK drying",
       "keepsAll": "Mill keeps {what}",
       "keepsPart": "Mill keeps {what}, rest in cash",
       "worth": "worth {v} MMK",
@@ -7573,8 +7574,16 @@
         "keeps": "Choose what the mill keeps for each kind payment.",
         "prices": "By-product values can't be below 0.",
         "dryingFee": "The drying fee can't be below 0.",
-        "rounding": "Choose how to round."
-      }
+        "rounding": "Choose how to round.",
+        "labourFee": "The workers' fee can't be below 0."
+      },
+      "line": {
+        "milling": "Milling fee",
+        "drying": "Drying fee",
+        "labour": "Workers' fee"
+      },
+      "labourFee": "Workers' fee per basket",
+      "labourHint": "For loading, carrying and spreading the paddy. Its own line on the customer's bill, also when paid in kind. 0 charges nothing."
     },
     "qty": {
       "asTins": "about {n} tins",
@@ -7688,13 +7697,12 @@
       "riceToday": "{kg} kg today",
       "bags": "Bags packed today",
       "bags14": "{n} bags in 14 days",
-      "title": "Batches",
+      "title": "All batches",
       "lead": "Every lot on its way through the mill: paddy in store, in the dryer, in a milling batch, then packed or handed back. Click a step on its bar to open that step's record.",
       "items": "open",
       "nLots": "{n, plural, =0 {none} one {# lot} other {# lots}}",
       "nLoads": "{n, plural, =0 {none} one {# dryer load} other {# dryer loads}}",
-      "nBatches": "{n, plural, =0 {none} one {# batch} other {# batches}}",
-      "more": "+{n} more"
+      "nBatches": "{n, plural, =0 {none} one {# batch} other {# batches}}"
     },
     "stg": {
       "stage": "Stage",
@@ -7745,6 +7753,91 @@
       "posted": "Posted",
       "lostAvg": "Average lost a load",
       "water": "Water dried off, 30 days"
+    },
+    "floor": {
+      "title": "Mill floor",
+      "factory": "Factory view",
+      "all": "All",
+      "whose": "Whose paddy",
+      "lanes": "Show one stage",
+      "onFloor": "on the floor",
+      "noneHere": "Nothing at this stage.",
+      "empty": "No paddy on the floor yet. Receive paddy to start.",
+      "next": "Next:",
+      "stepOf": "Step {n} of {of}",
+      "pos": "{n} of {of}",
+      "details": "Details of {no}",
+      "prev": "Previous",
+      "nextOne": "Next",
+      "close": "Close",
+      "unit": {
+        "paddy": "kg paddy",
+        "rice": "kg rice",
+        "loose": "kg still loose"
+      },
+      "st": {
+        "waiting": "In store",
+        "inDryer": "In the dryer",
+        "toPlan": "Dried",
+        "toMill": "Planned",
+        "inMill": "Milling",
+        "toPack": "To pack",
+        "toHandBack": "To hand back"
+      },
+      "job": {
+        "waiting": "Load a dryer",
+        "inDryer": "Unload the dryer",
+        "toPlan": "Plan milling",
+        "toMill": "Record output",
+        "inMill": "Record output",
+        "toPack": "Pack rice",
+        "toHandBack": "Hand back rice"
+      },
+      "word": {
+        "done": "Done",
+        "skip": "Skipped",
+        "running": "Running",
+        "waiting": "Waiting",
+        "next": "Not yet"
+      },
+      "handBack": "Hand back",
+      "direct": "Mill without drying",
+      "cancelLoad": "Cancel this load",
+      "paddy": "Paddy",
+      "money": "Money",
+      "history": "History",
+      "records": "Records and print",
+      "print": "Print",
+      "setFees": "Set the fees",
+      "fromStore": "{kg} kg from the paddy store.",
+      "brought": "{tins} baskets, {kg} kg.",
+      "dried": "{kg} kg out of {dryer} at {m}%.",
+      "inDryer": "In {dryer}, went in at {m}%.",
+      "nextStep": "This is the next step.",
+      "onLine": "On {line}.",
+      "plannedOn": "Planned on {line}.",
+      "owed": "{kg} kg still to give back to {name}.",
+      "afterDrying": "After drying",
+      "moistFromTo": "{a}% to {b}%",
+      "owedAll": "Still owed to {name}",
+      "notSet": "Not set",
+      "notDried": "Not dried",
+      "about": "about {v} MMK",
+      "per": {
+        "paddyTin": "{v} MMK a basket",
+        "riceBag": "{v} MMK a bag of rice",
+        "riceKg": "{v} MMK a kg of rice"
+      },
+      "kept": "Broken rice and bran kept as payment",
+      "paid": "Paid",
+      "toCollect": "Still to collect",
+      "billLater": "The bill is made when the output is recorded.",
+      "paddyCost": "Paddy cost",
+      "lessBy": "Broken rice and bran",
+      "riceCost": "Rice cost a kg",
+      "riceCostFees": "Rice cost a kg, fees included",
+      "ownFees": "The fees are the mill's own cost for this paddy, kept as a record and not posted to the books.",
+      "packNote": "{kg} kg packed, {left} kg still loose"
     }
   }
 }

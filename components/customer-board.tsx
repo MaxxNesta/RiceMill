@@ -75,13 +75,15 @@ function HandBack({ cust, bagKg }: { cust: CustomerPaddy; bagKg: Record<BackKey,
  * Customer paddy as one board: filter by where the paddy is, find a name,
  * pick a customer to see what is still owed, their lots, and hand rice back.
  */
-export function CustomerBoard({ customers, bagKg }: { customers: CustomerPaddy[]; bagKg: Record<BackKey, number> }) {
+export function CustomerBoard({ customers, bagKg, pick }: { customers: CustomerPaddy[]; bagKg: Record<BackKey, number>;
+  /** The customer to open on, when sent here from their batch on the mill floor. */
+  pick?: string }) {
   const t = useTranslations("mill");
   const [status, setStatus] = useState("all");
   const [q, setQ] = useState("");
   // A total tile, when picked, keeps only the customers it counts and shows that figure on each row.
   const [focus, setFocus] = useState<null | "inStore" | "riceDueKg" | "feeDue">(null);
-  const [sel, setSel] = useState(customers.find((c) => c.riceDueKg > 0 || c.feeDue > 0)?.id ?? customers[0]?.id);
+  const [sel, setSel] = useState(customers.find((c) => c.id === pick)?.id ?? customers.find((c) => c.riceDueKg > 0 || c.feeDue > 0)?.id ?? customers[0]?.id);
   const n = (v: number) => Math.round(v).toLocaleString("en-US");
   const matched = customers.filter((c) => (status === "all" || c.status === status) && c.name.includes(q.trim()));
   const shown = focus ? matched.filter((c) => c[focus] > 0) : matched;

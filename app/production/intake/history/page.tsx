@@ -84,7 +84,7 @@ export default async function IntakeHistory({ searchParams }: { searchParams: Pr
           <td className="r">{nf(r.tins, 2)}</td>
           <td className="r">{r.amount != null ? nf(r.amount) : "—"}</td>
           <td className="nowrap">{r.milledTins != null ? <><Meter n={r.milledTins} of={r.tins} label={milled} />{milled}</> : "—"}</td>
-          <td>{r.own ? <Link href={q("/production", r.variety)} className="ml-sub">{t("rx.pooled")}</Link>
+          <td>{r.own ? <Link href={q("/production/records", r.variety)} className="ml-sub">{t("rx.pooled")}</Link>
             : next.length ? <span className="ml-links">{next.map((x) => <Link key={x.no} href={x.href} className="fa-jlink">{x.no}</Link>)}</span> : "—"}</td>
         </tr>
       ),

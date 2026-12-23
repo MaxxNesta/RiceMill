@@ -94,6 +94,10 @@ export function TollFeeForm({ rule: saved, action }: {
             <span>{t("fee.dryingFee")} <Hint text={t("fee.dryingHint")} /></span>
             <span className="ml-input-unit"><input type="number" min="0" value={r.dryingFee} onChange={(e) => set({ dryingFee: Number(e.target.value) || 0 })} /><i>{t("unit.mmk")}</i></span>
           </label>
+          <label className="ml-field">
+            <span>{t("fee.labourFee")} <Hint text={t("fee.labourHint")} /></span>
+            <span className="ml-input-unit"><input type="number" min="0" value={r.labourFee} onChange={(e) => set({ labourFee: Number(e.target.value) || 0 })} /><i>{t("unit.mmk")}</i></span>
+          </label>
           <fieldset className="ml-choice ml-choice-sm">
             <legend>{t("set.roundKs")}</legend>
             <div className="ml-switch">
@@ -125,7 +129,8 @@ export function TollFeeForm({ rule: saved, action }: {
           </div>
           <div className="ml-est">
             <div className="big"><span>{t("fee.s.cash")}</span><b><Num v={fee.cash} unit={t("unit.mmk")} /></b>
-              <small>{t(`fee.units.${r.basis}`, { n: r.basis === "riceBag" ? fee.units.toFixed(1) : nf(fee.units) })}{fee.drying ? `, ${t("fee.plusDrying", { v: nf(fee.drying) })}` : ""}</small></div>
+              <small>{t(`fee.units.${r.basis}`, { n: r.basis === "riceBag" ? fee.units.toFixed(1) : nf(fee.units) })}</small>
+              {(["milling", "drying", "labour"] as const).filter((k) => fee[k] > 0).map((k) => <small key={k}>{t(`fee.line.${k}`)}: {nf(fee[k])} {t("unit.mmk")}</small>)}</div>
           </div>
           <ul className="ml-compare">
             {r.settles.includes("kind") && <li><span>{t("fee.keepsAll", { what: keeps(r.kindKeeps) })}</span><b>{t("fee.worth", { v: nf(fee.kind.value) })}{fee.kind.pays ? `, ${t("fee.pays", { v: nf(fee.kind.pays) })}` : ""}</b></li>}

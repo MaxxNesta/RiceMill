@@ -1,0 +1,203 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { ArrowRight, ChevronLeft, ChevronRight, Printer, X } from "lucide-react";
+import { CancelBatchButton } from "@/components/stage-forms";
+import { LoadForm, PackForm, PlanForm, UnloadForm } from "@/components/floor-forms";
+import type { EmptyBag, PackSize } from "@/lib/mill-batches";
+import type { FloorCard, FloorRow, Lane } from "@/lib/mill-floor";
+
+// Repeated from lib/mill-floor.ts, which reads the database and cannot load in the browser.
+const LANES: Lane[] = ["intake", "drying", "milling", "packing", "dispatch"];
+const nf = (v: number) => Math.round(v).toLocaleString("en-US");
+const REFRESH_MS = 60_000;
+
+/** The steps as a flat bar: done, current in the colour of its step (moving while it runs), not yet, skipped. */
+const Bar = ({ card }: { card: FloorCard }) => (
+  <span className="mf-bar" aria-hidden="true">
+    {card.steps.map((s) => <i key={s.key} className={`${s.state} l-${s.lane}${s.state === "now" && card.running ? " run" : ""}`} />)}
+  </span>
+);
+
+function Status({ card }: { card: FloorCard }) {
+  const t = useTranslations("mill");
+  return (
+    <span className="mf-status">
+      <b className={`mf-pill l-${card.lane}`}><i className={`mf-dot${card.running ? " live" : ""}`} aria-hidden="true" />{t(`floor.st.${card.stage}`)}</b>
+      <span>{t("floor.stepOf", { n: card.at + 1, of: card.steps.length })}</span>
+    </span>
+  );
+}
+
+function Whose({ own }: { own: boolean }) {
+  const t = useTranslations("mill");
+  return <span className={`mf-whose${own ? "" : " cus"}`}>{own ? t("ownPaddy") : t("rec.cusPaddy")}</span>;
+}
+
+function Amount({ card }: { card: FloorCard }) {
+  const t = useTranslations("mill");
+  return <span className="mf-amount"><b>{nf(card.kg)}</b> {t(`floor.unit.${card.unit}`)}
+    {card.unit === "paddy" && card.tins ? ` (${nf(card.tins)} ${t("unit.tins")})` : ""}</span>;
+}
+
+const Rows = ({ rows }: { rows: FloorRow[] }) => (
+  <dl className="mf-rows">{rows.map((r) => <div key={r.k} className={r.strong ? "strong" : undefined}><dt>{r.k}</dt><dd>{r.v}</dd></div>)}</dl>
+);
+
+type Tools = { dryers: string[]; sizes: PackSize[]; bags: EmptyBag[]; lastBag: Record<string, string>; now: string; canSetFees: boolean };
+
+export function MillFloor({ cards, ...tools }: { cards: FloorCard[] } & Tools) {
+  const t = useTranslations("mill");
+  const router = useRouter();
+  const [whose, setWhose] = useState<"all" | "own" | "cus">("all");
+  const [lane, setLane] = useState<Lane | "all">("all");
+  /** The open card's key, or the number a job has just given its paddy. */
+  const [sel, setSel] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+
+  const mine = cards.filter((c) => whose === "all" || c.own === (whose === "own"));
+  const shown = mine.filter((c) => lane === "all" || c.lane === lane);
+  // A job moves its card to the next stage: the panel follows it even when the picked stage no longer shows it.
+  const cur = sel ? cards.find((c) => c.key === sel) ?? cards.find((c) => c.nos.includes(sel)) : undefined;
+  const at = cur ? shown.indexOf(cur) : -1;
+  const go = (by: number) => setSel(shown[(Math.max(at, by > 0 ? -1 : 0) + by + shown.length) % shown.length].key);
+  const close = () => {
+    const key = cur?.key;
+    setSel(null);
+    // Back to the card it was opened from.
+    if (key) requestAnimationFrame(() => list.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`)?.focus());
+  };
+
+  // What others record shows here within a minute, as on the factory view.
+  useEffect(() => {
+    const id = setInterval(() => { if (document.visibilityState === "visible") router.refresh(); }, REFRESH_MS);
+    return () => clearInterval(id);
+  }, [router]);
+
+  const lanes = (["all", ...LANES] as const).map((k) => {
+    const of = mine.filter((c) => k === "all" || c.lane === k);
+    return { k, n: of.length, kg: of.reduce((s, c) => s + c.kg, 0), live: k !== "all" && of.some((c) => c.running) };
+  });
+
+  return (
+    <div className="mf">
+      <div className="mf-pick" role="group" aria-label={t("floor.whose")}>
+        {(["all", "own", "cus"] as const).map((k) => (
+          <button key={k} type="button" aria-pressed={whose === k} onClick={() => setWhose(k)}>
+            {k === "all" ? t("floor.all") : k === "own" ? t("ownPaddy") : t("rec.cusPaddy")} <span>{cards.filter((c) => k === "all" || c.own === (k === "own")).length}</span>
+          </button>
+        ))}
+      </div>
+      <div className="mf-lanes" role="group" aria-label={t("floor.lanes")}>
+        {lanes.map(({ k, n, kg, live }) => (
+          <button key={k} type="button" aria-pressed={lane === k} onClick={() => setLane(k)}>
+            <span>{k !== "all" && <i className={`mf-dot l-${k}${live ? " live" : ""}`} aria-hidden="true" />}{k === "all" ? t("floor.all") : t(`column.${k}`)}</span>
+            <b>{n}</b>
+            <small>{k === "all" ? t("floor.onFloor") : `${nf(kg)} ${t("unit.kg")}`}</small>
+          </button>
+        ))}
+      </div>
+      {shown.length === 0 ? (
+        <p className="mf-empty">{cards.length ? t("floor.noneHere") : t("floor.empty")}</p>
+      ) : (
+        <div className="mf-cards" ref={list}>
+          {shown.map((c) => (
+            <button key={c.key} type="button" data-key={c.key} className="mf-card" aria-pressed={c === cur} onClick={() => setSel(c.key)}>
+              <span className="mf-head"><b>{c.no}</b><Whose own={c.own} /></span>
+              <span><Amount card={c} /><span className="mf-who">{[c.who, c.variety !== c.no && c.variety].filter(Boolean).join(", ") || t("track.paddy")}</span></span>
+              <span className="mf-road"><Status card={c} /><Bar card={c} /></span>
+              <span className="mf-next">{t("floor.next")} <b>{t(`floor.job.${c.stage}`)}</b></span>
+            </button>
+          ))}
+        </div>
+      )}
+      {cur && (
+        <Panel key={cur.key} card={cur} tools={tools} onClose={close} onDone={setSel}
+          pos={at >= 0 ? t("floor.pos", { n: at + 1, of: shown.length }) : cur.no} go={shown.length > 1 ? go : null} />
+      )}
+    </div>
+  );
+}
+
+/** One card's details over the board: where it is, the next job, its paddy, money and history. Full screen on a phone. */
+function Panel({ card, tools, pos, go, onClose, onDone }: {
+  card: FloorCard; tools: Tools; pos: string; go: ((by: number) => void) | null; onClose: () => void; onDone: (no: string) => void;
+}) {
+  const t = useTranslations("mill");
+  const [form, setForm] = useState<"job" | "direct" | null>(null);
+  const [step, setStep] = useState(card.at);
+  const box = useRef<HTMLElement>(null);
+  const { job } = card, s = card.steps[step] ?? card.steps[card.at];
+  const stepName = (k: string) => t(k === "handBack" ? "floor.handBack" : `track.${k}`);
+
+  useEffect(() => { box.current?.focus({ preventScroll: true }); }, []);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+  // The page behind stays put while the panel fills a phone (production.css).
+  useEffect(() => {
+    document.documentElement.classList.add("mf-open");
+    return () => document.documentElement.classList.remove("mf-open");
+  }, []);
+
+  const jobText = <><span>{t(`floor.job.${card.stage}`)}</span><ArrowRight size={18} aria-hidden="true" /></>;
+  return (
+    <section ref={box} tabIndex={-1} className="mf-panel" aria-label={t("floor.details", { no: card.no })}>
+      <header className="mf-panel-top">
+        <span>{pos}</span>
+        {go && <>
+          <button type="button" aria-label={t("floor.prev")} onClick={() => go(-1)}><ChevronLeft size={20} aria-hidden="true" /></button>
+          <button type="button" aria-label={t("floor.nextOne")} onClick={() => go(1)}><ChevronRight size={20} aria-hidden="true" /></button>
+        </>}
+        <button type="button" aria-label={t("floor.close")} onClick={onClose}><X size={20} aria-hidden="true" /></button>
+      </header>
+      <div className="mf-panel-body">
+        <div>
+          <div className="mf-head"><h2>{card.who || card.variety}</h2><Whose own={card.own} /></div>
+          <div className="mf-head"><span className="mf-who">{[card.no !== card.variety && card.no, card.who && card.variety].filter(Boolean).join(", ") || t("track.paddy")}</span><Amount card={card} /></div>
+        </div>
+        <div>
+          <Status card={card} />
+          <ol className="mf-steps" aria-label={t("progress")}>
+            {card.steps.map((x, i) => (
+              <li key={x.key}>
+                <button type="button" aria-pressed={i === step} onClick={() => setStep(i)}>
+                  <i className={`${x.state} l-${x.lane}${x.state === "now" && card.running ? " run" : ""}`} aria-hidden="true" />
+                  <b>{stepName(x.key)}</b>
+                  <span className={x.state === "now" ? `l-${x.lane}` : undefined}>{t(`floor.word.${x.state === "now" ? (card.running ? "running" : "waiting") : x.state}`)}</span>
+                </button>
+              </li>
+            ))}
+          </ol>
+          <p className="mf-fact"><b>{stepName(s.key)}:</b> {s.fact} {s.at && <span>{s.at}</span>}</p>
+        </div>
+        <div className="mf-job">
+          {job.do === "open" ? <Link href={job.href} className="mf-go">{jobText}</Link>
+            : <button type="button" className="mf-go" aria-expanded={form === "job"} onClick={() => setForm(form === "job" ? null : "job")}>{jobText}</button>}
+          {form === "job" && job.do === "load" && <LoadForm job={job} dryers={tools.dryers} now={tools.now} onDone={onDone} />}
+          {form === "job" && job.do === "unload" && <UnloadForm d={job} now={tools.now} onDone={onDone} />}
+          {form === "job" && job.do === "plan" && <PlanForm from={job} now={tools.now} onDone={onDone} />}
+          {form === "job" && job.do === "pack" && <PackForm job={job} sizes={tools.sizes} bags={tools.bags} lastBag={tools.lastBag} onDone={() => setForm(null)} />}
+          {form === "direct" && job.do === "load" && <PlanForm from={job} now={tools.now} onDone={onDone} />}
+          <div className="mf-side-acts">
+            {job.do === "load" && <button type="button" className="ml-quiet-act" aria-expanded={form === "direct"} onClick={() => setForm(form === "direct" ? null : "direct")}>{t("floor.direct")}</button>}
+            {card.cancel && <CancelBatchButton {...card.cancel} />}
+          </div>
+        </div>
+        <section><h3>{t("floor.paddy")}</h3><Rows rows={card.facts} /></section>
+        <section><h3>{t("floor.money")}</h3><Rows rows={card.money} />
+          <p className="mf-note">{card.moneyNote} {tools.canSetFees && <Link href="/production/settings/fee" className="ml-rule-link">{t("floor.setFees")}</Link>}</p></section>
+        {card.history.length > 0 && <section><h3>{t("floor.history")}</h3>
+          <ol className="mf-history">{card.history.map((h, i) => <li key={i}><b>{h.name}</b><time>{h.at}</time><span>{h.text}</span></li>)}</ol></section>}
+        <section className="mf-more"><h3>{t("floor.records")}</h3>
+          <div>{card.links.map((l) => <Link key={l.href} href={l.href}>{l.label}</Link>)}
+            <button type="button" onClick={() => window.print()}><Printer size={16} aria-hidden="true" />{t("floor.print")}</button></div></section>
+      </div>
+    </section>
+  );
+}
