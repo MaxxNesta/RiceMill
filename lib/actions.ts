@@ -63,7 +63,7 @@ import { paddyRule, tollRule, customerPaddy, MILL_CODES, FEE_CODES, BACK_KEYS, t
 import { freeOf, looseRice, nextBatchNo } from "./mill-batches";
 import { priceProblem, withVoucher } from "./price-guard";
 import { earnPoints } from "./members";
-import { resolveTenders, stampReceipt } from "./payment-channels";
+import { resolveTenders, stampReceipt, type Tender } from "./payment-channels";
 import { postReturnWithRefund, refundReturn, dryRun, type RefundSpec, type MoneyPreview } from "./refund";
 /**
  * A message for the person who caused it, in their interface language
@@ -5762,11 +5762,17 @@ async function millWarehouse(co: string): Promise<string | null> {
 export type PaddyIntake = {
   key: string; supplierId: string; itemId: string; mode: "kg" | "tins";
   gross: number; tare: number; tins: number; moisture: number; impurity: number; price: number;
+  /** Paid at the gate: all of it, or `amount` of it. Null: on credit, owed to the supplier. */
+  pay: { full: boolean; amount: number; channelId: string; reference: string; accountId: string } | null;
 };
 
-/** The mill buys paddy: received at its weighed-in kg, billed at what the deduction rule leaves payable. */
+/**
+ * The mill buys paddy: received at its weighed-in kg, billed at what the
+ * deduction rule leaves payable. Money paid at the gate is a supplier payment
+ * posted with the bill, from the payment method's account.
+ */
 export async function receivePaddy(x: PaddyIntake): Promise<MillResult> {
-  await requirePermission("purchase.post");
+  const user = await requirePermission("purchase.post");
   const tm = await serverT("mill");
   let r: { id: string; docNo: string };
   try {
@@ -5789,15 +5795,31 @@ export async function receivePaddy(x: PaddyIntake): Promise<MillResult> {
       tins: (net / v.kgPerTin).toFixed(1), moisture: x.moisture, impurity: x.impurity,
       paid: d.payableKg.toLocaleString("en-US"), price: x.price.toLocaleString("en-US"),
     });
-    r = await postOnce(co, x.key?.slice(0, 100) || null, (tx) => postPurchaseWithReceipt({
-      companyId: co, partnerId: x.supplierId, locationId, docDate: today, dueDate: today, memo, reference: null,
-      lines: [{ itemId: x.itemId, qty: net, unitPrice: amount / net }],
-    }, tx));
+    let tender: Tender | null = null;
+    if (x.pay) {
+      const paid = await resolveTenders(co, locationId,
+        [{ channelId: x.pay.channelId, amount: x.pay.full ? amount : x.pay.amount, reference: x.pay.reference, accountId: x.pay.accountId || null }], amount);
+      if (!paid.ok) return { error: (await serverT("pos"))(`tender.${paid.problem.key}`, paid.problem.values) };
+      tender = paid.tenders[0];
+    }
+    r = await postOnce(co, x.key?.slice(0, 100) || null, async (tx) => {
+      const bill = await postPurchaseWithReceipt({
+        companyId: co, partnerId: x.supplierId, locationId, docDate: today, dueDate: today, memo, reference: null,
+        ...(tender && { cashOut: tender.amount, cashAccountId: tender.channel.accountId }),
+        lines: [{ itemId: x.itemId, qty: net, unitPrice: amount / net }],
+      }, tx);
+      if (tender) {
+        const [payment] = await tx`select id from document where source_document_id = ${bill.id} and doc_type = 'SUPPLIER_PAYMENT'`;
+        if (payment) await stampReceipt(tx as never, payment.id, tender.channel.id, tender.reference, user.id);
+      }
+      return bill;
+    });
   } catch (e) {
     return { error: e instanceof Error ? e.message : String(e) };
   }
   revalidatePath("/production", "layout");
   revalidatePath("/purchases/invoices");
+  revalidatePath("/payables");
   revalidatePath("/items/stock");
   return { ok: true, docId: r.id, docNo: r.docNo };
 }

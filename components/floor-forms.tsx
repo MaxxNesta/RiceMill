@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useTranslations } from "next-intl";
-import { NumField, PaddyQty, PostStatus, usePost } from "@/components/stage-forms";
+import { NumField, PackBlock, PaddyQty, PostStatus, fitting, usePost } from "@/components/stage-forms";
 import { packRice, planMilling, startDrying, type BatchSource } from "@/lib/actions";
 import type { EmptyBag, PackSize } from "@/lib/mill-batches";
 import type { FloorJob } from "@/lib/mill-floor";
@@ -76,21 +76,21 @@ export function PackForm({ job, sizes, bags: empties, lastBag, onDone }: {
   const t = useTranslations("mill");
   const [itemId, setItemId] = useState(job.items[0]?.itemId ?? "");
   const item = job.items.find((i) => i.itemId === itemId) ?? job.items[0];
-  const [sizeId, setSizeId] = useState(sizes[0]?.id ?? "");
-  const size = sizes.find((z) => z.id === sizeId) ?? sizes[0];
+  const [sizeId, setSizeId] = useState<string | null>(null);
+  const size = sizes.find((z) => z.id === sizeId) ?? fitting(sizes, item?.looseKg ?? 0);
   const [bagChoice, setBag] = useState<string | null>(null);
   const bagItemId = bagChoice ?? (size ? lastBag[size.id] : "") ?? "";
   const bag = empties.find((e) => e.id === bagItemId);
   const max = item && size ? Math.floor(item.looseKg / size.kg + 1e-9) : 0;
-  // null: as many as the loose rice fills, until someone types a number.
+  // null: as many as the loose rice fills and the empty bags allow, until someone types a number.
   const [typed, setTyped] = useState<number | null>(null);
-  const n = Math.min(typed ?? max, max), short = !!bag && n > bag.onHand;
+  const n = Math.min(typed ?? (bag ? Math.min(max, Math.floor(bag.onHand)) : max), max), short = !!bag && n > bag.onHand;
   const post = usePost(onDone);
   if (!item || !size) return <p className="ml-quiet">{t("pk.nothing")}</p>;
   return (
     <form className="ml-floor-form" onSubmit={(e) => { e.preventDefault(); post.run(() => packRice({ key: post.key, batchId: job.batchId, itemId: item.itemId, sizeId: size.id, bags: n, bagItemId: bagItemId || null })); }}>
       <div className="ml-fields">
-        <label className="ml-field wide">{t("pk.rice")}<select value={item.itemId} onChange={(e) => { setItemId(e.target.value); setTyped(null); }}>
+        <label className="ml-field wide">{t("pk.rice")}<select value={item.itemId} onChange={(e) => { setItemId(e.target.value); setSizeId(null); setTyped(null); }}>
           {job.items.map((i) => <option key={i.itemId} value={i.itemId}>{t("pk.loose", { name: i.name, kg: nf(i.looseKg) })}</option>)}</select></label>
         <label className="ml-field">{t("pk.size")}<select value={size.id} onChange={(e) => { setSizeId(e.target.value); setBag(null); setTyped(null); }}>
           {sizes.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}</select></label>
@@ -99,8 +99,8 @@ export function PackForm({ job, sizes, bags: empties, lastBag, onDone }: {
         <label className="ml-field wide">{t("pk.empty")}<select value={bagItemId} onChange={(e) => setBag(e.target.value)}>
           <option value="">{t("pk.noEmpty")}</option>{empties.map((e) => <option key={e.id} value={e.id}>{t("pk.inStock", { name: e.name, n: nf(e.onHand) })}</option>)}</select></label>
       </div>
-      <p className={short ? "ml-err" : "ml-quiet"}>{short ? t("pk.shortBags", { n: nf(bag!.onHand) })
-        : t("floor.packNote", { kg: nf(n * size.kg), left: nf(item.looseKg - n * size.kg) })}</p>
+      <PackBlock max={max} n={n} bag={bag} />
+      {n > 0 && !short && <p className="ml-quiet">{t("floor.packNote", { kg: nf(n * size.kg), left: nf(item.looseKg - n * size.kg) })}</p>}
       <Submit text={t("pk.submit")} off={n <= 0 || short} post={post} />
     </form>
   );

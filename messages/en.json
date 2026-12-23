@@ -7316,7 +7316,17 @@
       "plusCosts": "plus {v} MMK transport and unloading, not posted yet",
       "posts": "A purchase invoice: {kg} kg into paddy stock, {mmk} MMK owed to the farmer.",
       "postsCust": "Saved as the customer's paddy lot, CUS-…: weights only, never the mill's stock or accounts.",
-      "custSubmit": "Record customer paddy"
+      "custSubmit": "Record customer paddy",
+      "pay": "Payment",
+      "payMode": {
+        "credit": "On credit",
+        "full": "Paid in full",
+        "part": "Part paid"
+      },
+      "payNow": "Amount paid now",
+      "payBy": "Paid by",
+      "payOver": "That is more than the {v} MMK owed.",
+      "postsPaid": "A supplier payment of {v} MMK is posted with it."
     },
     "bay": {
       "wet": "Wet paddy bay",
@@ -7613,7 +7623,9 @@
       "bagsOf": "{n} × {size}",
       "left": "Still loose",
       "posts": "A stock adjustment: the loose rice and the empty bags leave at their cost, and the rice comes back in carrying both.",
-      "postsNone": "Nothing posts: without empty bags counted the rice keeps its cost. The lot is a record only."
+      "postsNone": "Nothing posts: without empty bags counted the rice keeps its cost. The lot is a record only.",
+      "tooLittle": "There is not enough loose rice to fill one bag of this size. Choose a smaller bag.",
+      "buyBags": "Buy empty bags"
     },
     "fx": {
       "weighed": "Weighed in",

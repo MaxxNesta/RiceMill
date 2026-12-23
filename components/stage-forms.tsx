@@ -6,6 +6,7 @@ import { useId, useState, useTransition } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowUpRight, X } from "lucide-react";
 import { Card, Hint, Num } from "@/components/production-bits";
+import { ChannelPicker } from "@/components/channel-picker";
 import { notify } from "@/components/toast";
 import { deduct, roundMoney, type PaddyRule } from "@/lib/paddy-rules";
 import { feeParts, tollFee, type Keepable, type Settle, type TollRule } from "@/lib/toll-rules";
@@ -14,6 +15,7 @@ import {
   type BatchSource, type MillResult, type MillSaved,
 } from "@/lib/actions";
 import type { PaddyVariety, Party } from "@/lib/paddy";
+import type { Channel } from "@/lib/payment-channels";
 import type { DryingRow, EmptyBag, MillingRow, PackSize, Packable, Source } from "@/lib/mill-batches";
 
 /**
@@ -78,8 +80,10 @@ export function PaddyQty({ label, kg, onKg, kgPerTin, max }: {
 
 /* ------------------------------------------------------------ PUR / CUS -- */
 
-export function IntakeForm({ suppliers, customers, varieties, rule, owner: start = "OWN" }: {
+export function IntakeForm({ suppliers, customers, varieties, rule, channels, owner: start = "OWN" }: {
   suppliers: Party[]; customers: Party[]; varieties: PaddyVariety[]; rule: PaddyRule; owner?: "OWN" | "CUSTOMER";
+  /** How the mill can pay a supplier at the gate; none set up: on credit only. */
+  channels: Channel[];
 }) {
   const t = useTranslations("mill");
   const [owner, setOwner] = useState<"OWN" | "CUSTOMER">(start);
@@ -96,6 +100,8 @@ export function IntakeForm({ suppliers, customers, varieties, rule, owner: start
   const [transport, setTransport] = useState(60000);
   const [unloading, setUnloading] = useState(12000);
   const [bay, setBay] = useState<string | null>(null);
+  const [payMode, setPayMode] = useState<"credit" | "full" | "part">("credit");
+  const [part, setPart] = useState(0);
   const post = usePost();
 
   const v = varieties.find((x) => x.id === varietyId);
@@ -107,14 +113,17 @@ export function IntakeForm({ suppliers, customers, varieties, rule, owner: start
   const { waterKg: wet, dirtKg: dirt, payableKg: payable, priceCut, over } = deduct(rule, net, moisture, impurity);
   const owed = roundMoney(rule, (payable * price * (1 - priceCut / 100)) / perTin);
   const autoBay = !own ? "toll" : moisture > rule.target ? "wet" : "dry";
-  const submit = () => post.run(() => own
-    ? receivePaddy({ key: post.key, supplierId, itemId: v.id, mode, gross, tare, tins, moisture, impurity, price })
+  const overPaid = payMode === "part" && part > owed;
+  const submit = (fd: FormData) => post.run(() => own
+    ? receivePaddy({ key: post.key, supplierId, itemId: v.id, mode, gross, tare, tins, moisture, impurity, price,
+        pay: payMode === "credit" ? null : { full: payMode === "full", amount: part, channelId: String(fd.get("payment_channel_id") ?? ""),
+          reference: String(fd.get("payment_reference") ?? ""), accountId: String(fd.get("payment_account_id") ?? "") } })
     : receiveCustomerPaddy({ key: post.key, customerId, itemId: v.id, mode, gross, tare, tins, moisture, impurity }));
-  const ready = net > 0 && (own ? owed > 0 : !!customerId);
+  const ready = net > 0 && (own ? owed > 0 && (payMode !== "part" || (part > 0 && !overPaid)) : !!customerId);
 
   return (
     <div className="ml-plan">
-      <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (ready) submit(); }}>
+      <form className="ml-form mcard" onSubmit={(e) => { e.preventDefault(); if (ready) submit(new FormData(e.currentTarget)); }}>
         <fieldset className="ml-choice">
           <legend>{t("plan.whose")}</legend>
           <div className="ml-switch">
@@ -161,6 +170,21 @@ export function IntakeForm({ suppliers, customers, varieties, rule, owner: start
             </select>
           </label>
         </div>
+        {own && channels.length > 0 && <>
+          <fieldset className="ml-choice ml-choice-sm">
+            <legend>{t("in.pay")}</legend>
+            <div className="ml-switch">
+              {(["credit", "full", "part"] as const).map((k) => (
+                <label key={k}><input type="radio" checked={payMode === k} onChange={() => setPayMode(k)} /><b>{t(`in.payMode.${k}`)}</b></label>
+              ))}
+            </div>
+          </fieldset>
+          {payMode !== "credit" && <div className="ml-fields ml-paid">
+            {payMode === "part" && <NumField label={t("in.payNow")} value={part} onChange={setPart} unit={t("unit.mmk")} />}
+            <ChannelPicker channels={channels} direction="out" label={t("in.payBy")} />
+          </div>}
+          {overPaid && <p className="ml-err">{t("in.payOver", { v: nf(owed) })}</p>}
+        </>}
         <div className="ml-form-foot">
           <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{own ? t("in.title") : t("in.custSubmit")}</button>
           <PostStatus post={post} />
@@ -192,7 +216,7 @@ export function IntakeForm({ suppliers, customers, varieties, rule, owner: start
         </section>
         <section className="ml-posts">
           <h2>{t("form.posts")}</h2>
-          <PostResult post={post} what={own ? t("in.posts", { kg: nf(net), mmk: nf(owed) }) : t("in.postsCust")} />
+          <PostResult post={post} what={own ? `${t("in.posts", { kg: nf(net), mmk: nf(owed) })}${payMode === "credit" ? "" : ` ${t("in.postsPaid", { v: nf(payMode === "full" ? owed : part) })}`}` : t("in.postsCust")} />
         </section>
       </aside>
     </div>
@@ -576,6 +600,18 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
 
 /* ------------------------------------------------------------------- FG -- */
 
+/** The biggest bag the loose rice still fills, so what is left of a batch does not start on a bag it cannot fill. */
+export const fitting = (sizes: PackSize[], looseKg: number) => sizes.find((z) => z.kg <= looseKg + 1e-9) ?? sizes[0];
+
+/** Why packing cannot go ahead, said where the button is: nothing fills a bag, or the empty bags have run out. */
+export function PackBlock({ max, n, bag }: { max: number; n: number; bag?: EmptyBag }) {
+  const t = useTranslations("mill");
+  if (max === 0) return <p className="ml-err">{t("pk.tooLittle")}</p>;
+  if (bag && (n > bag.onHand || bag.onHand < 1)) return (
+    <p className="ml-err">{t("pk.shortBags", { n: nf(bag.onHand) })} <Link href="/purchases/new" className="ml-rule-link">{t("pk.buyBags")}</Link></p>);
+  return null;
+}
+
 /** Packing: loose rice from a milled batch into bags of one size; the empty bags' cost goes into the rice. */
 export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
   packable: Packable[]; sizes: PackSize[]; bags: EmptyBag[]; lastBag: Record<string, string>;
@@ -586,14 +622,15 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
   const picks = packable.flatMap((b) => b.items.map((i) => ({ key: `${b.batchId}:${i.itemId}`, batch: b, ...i })));
   const [key, setKey] = useState((picks.find((p) => p.batch.batchNo === pick) ?? picks[0])?.key ?? "");
   const cur = picks.find((p) => p.key === key) ?? picks[0];
-  const [sizeId, setSizeId] = useState(sizes[0]?.id ?? "");
-  const size = sizes.find((z) => z.id === sizeId) ?? sizes[0];
+  const [sizeId, setSizeId] = useState<string | null>(null);
+  const size = sizes.find((z) => z.id === sizeId) ?? fitting(sizes, cur?.looseKg ?? 0);
   const [bagChoice, setBag] = useState<string | null>(null);
   const bagItemId = bagChoice === null ? (size && lastBag[size.id]) || "" : bagChoice;
   const bag = empties.find((e) => e.id === bagItemId);
   const max = cur && size ? Math.floor(cur.looseKg / size.kg + 1e-9) : 0;
-  const [count, setCount] = useState(0);
-  const n = Math.min(count, max);
+  // null: all the loose rice fills (and the empty bags allow), until someone types a number.
+  const [count, setCount] = useState<number | null>(null);
+  const n = Math.min(count ?? (bag ? Math.min(max, Math.floor(bag.onHand)) : max), max);
   const kg = size ? n * size.kg : 0;
   const post = usePost();
   const ready = !!cur && !!size && n > 0;
@@ -615,7 +652,7 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
           <div className="ml-switch ml-col">
             {picks.map((p) => (
               <label key={p.key}>
-                <input type="radio" checked={cur?.key === p.key} onChange={() => { setKey(p.key); setCount(0); }} /><b>{p.batch.batchNo}</b>
+                <input type="radio" checked={cur?.key === p.key} onChange={() => { setKey(p.key); setSizeId(null); setCount(null); }} /><b>{p.batch.batchNo}</b>
                 <span>{t("pk.loose", { name: p.name, kg: nf(p.looseKg) })}</span>
               </label>
             ))}
@@ -623,12 +660,12 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
         </fieldset>
         <div className="ml-fields">
           <label className="ml-field">{t("pk.size")}
-            <select value={size?.id ?? ""} onChange={(e) => { setSizeId(e.target.value); setBag(null); setCount(0); }}>
+            <select value={size?.id ?? ""} onChange={(e) => { setSizeId(e.target.value); setBag(null); setCount(null); }}>
               {sizes.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
             </select>
           </label>
           <label className="ml-field">{t("pk.bags")}
-            <span className="ml-input-unit"><input type="number" min="0" max={max} step="1" value={n || ""} placeholder={String(max)}
+            <span className="ml-input-unit"><input type="number" min="0" max={max} step="1" value={n || ""}
               onChange={(e) => setCount(Math.max(0, Math.floor(Number(e.target.value) || 0)))} /><i>{t("unit.bags")}</i></span>
             <small>{t("pk.max", { n: max })}</small>
           </label>
@@ -639,7 +676,7 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
             </select>
           </label>
         </div>
-        {bag && n > bag.onHand && <p className="ml-err">{t("pk.shortBags", { n: nf(bag.onHand) })}</p>}
+        <PackBlock max={max} n={n} bag={bag} />
         <div className="ml-form-foot">
           <button type="submit" className="ml-btn" disabled={!ready || post.pending || (!!bag && n > bag.onHand)}>{t("pk.submit")}</button>
           <PostStatus post={post} />
