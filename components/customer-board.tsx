@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { Check, Search } from "lucide-react";
 import { Hint, Num } from "@/components/production-bits";
-import { PostStatus, usePost } from "@/components/stage-forms";
+import { Count, PostStatus, usePost } from "@/components/stage-forms";
 import { returnCustomerRice } from "@/lib/actions";
 import { BACK_KEYS, type BackKey } from "@/lib/toll-rules";
 import type { CustomerPaddy } from "@/lib/paddy";
@@ -31,12 +31,17 @@ function Meter({ label, done, open, unit, doneText }: { label: string; done: num
 }
 
 /** Rice handed back today: bags and loose kg of each product still owed; any part, never more than is owed. */
-function HandBack({ cust, bagKg }: { cust: CustomerPaddy; bagKg: Record<BackKey, number> }) {
+export function HandBack({ cust, bagKg, onDone }: { cust: Pick<CustomerPaddy, "id" | "name" | "due">; bagKg: Record<BackKey, number>; onDone?: (no: string, said: string) => void }) {
   const t = useTranslations("mill");
   const owed = BACK_KEYS.filter((k) => cust.due[k] > 0);
   const empty = () => Object.fromEntries(BACK_KEYS.map((k) => [k, { bags: 0, loose: 0 }])) as Record<BackKey, { bags: number; loose: number }>;
   const [rows, setRows] = useState(empty);
-  const post = usePost();
+  const post = usePost(onDone, !!onDone);
+  /** Everything still owed, in whole bags and the kg left over. */
+  const all = () => setRows(Object.fromEntries(BACK_KEYS.map((k) => {
+    const bags = bagKg[k] ? Math.floor(cust.due[k] / bagKg[k] + 1e-9) : 0;
+    return [k, { bags, loose: Math.round((cust.due[k] - bags * bagKg[k]) * 100) / 100 }];
+  })) as Record<BackKey, { bags: number; loose: number }>);
   const kg = Object.fromEntries(BACK_KEYS.map((k) => [k, rows[k].bags * bagKg[k] + rows[k].loose])) as Record<BackKey, number>;
   const over = owed.some((k) => kg[k] > cust.due[k] + 1e-9);
   const total = BACK_KEYS.reduce((s, k) => s + kg[k], 0);
@@ -47,22 +52,24 @@ function HandBack({ cust, bagKg }: { cust: CustomerPaddy; bagKg: Record<BackKey,
   return (
     <form className="ml-handback" onSubmit={(e) => {
       e.preventDefault();
-      if (total > 0 && !over) post.run(async () => { const r = await returnCustomerRice({ key: post.key, customerId: cust.id, kg }); if ("ok" in r) setRows(empty()); return r; }, () => t("act.handedBack", { name: cust.name }));
+      if (total > 0 && !over) post.run(async () => { const r = await returnCustomerRice({ key: post.key, customerId: cust.id, kg }); if ("ok" in r) setRows(empty()); return r; }, () => t("act.handedBack", { name: cust.name, kg: n(total) }));
     }}>
       <h3 className="ml-sec">{t("cust.handBack")}</h3>
+      <button type="button" className="ml-btn ghost" onClick={all}>{t("cust.allOwed")}</button>
       <table className="ml-count-grid">
         <thead><tr><th /><th>{t("out.bags")}</th><th>{t("out.loose")}</th><th>{t("unit.kg")}</th></tr></thead>
         <tbody>
           {owed.map((k) => (
             <tr key={k}>
               <th scope="row">{t(`pname.${k}`)}<small className="ml-bagkg">{t("cust.owedKg", { n: n(cust.due[k]) })}</small></th>
-              <td><input type="number" min="0" disabled={!bagKg[k]} aria-label={`${t(`pname.${k}`)}: ${t("out.bags")}`} value={rows[k].bags} onChange={(e) => set(k, "bags", Number(e.target.value) || 0)} /></td>
-              <td><input type="number" min="0" aria-label={`${t(`pname.${k}`)}: ${t("out.loose")}`} value={rows[k].loose} onChange={(e) => set(k, "loose", Number(e.target.value) || 0)} /></td>
+              <td><Count label={`${t(`pname.${k}`)}: ${t("out.bags")}`} unit={t("unit.bags")} value={rows[k].bags} onChange={(v) => set(k, "bags", v)} disabled={!bagKg[k]} /></td>
+              <td><Count label={`${t(`pname.${k}`)}: ${t("out.loose")}`} unit={t("unit.kg")} value={rows[k].loose} onChange={(v) => set(k, "loose", v)} /></td>
               <td className={`ml-count-kg${kg[k] > cust.due[k] + 1e-9 ? " ml-err" : ""}`}>{n(kg[k])}</td>
             </tr>
           ))}
         </tbody>
       </table>
+      {over && <p className="ml-err">{t("cust.overOwed")}</p>}
       <div className="ml-form-foot">
         <button type="submit" className="ml-btn" disabled={total <= 0 || over || post.pending}>{t("cust.handBack")}</button>
         {done && !post.pending ? <span role="status" className="ml-quiet">{t("cust.handedBack")}</span> : <PostStatus post={post} />}

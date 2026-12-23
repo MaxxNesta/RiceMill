@@ -9,9 +9,9 @@ import { MillPage } from "@/components/production-bits";
 import { MillFloor } from "@/components/mill-floor";
 
 /** The mill floor: every lot and batch still on its way, as cards by stage, with the next job in a side panel. */
-export default async function MillFloorPage({ searchParams }: { searchParams: Promise<{ q?: string; stage?: string }> }) {
+export default async function MillFloorPage({ searchParams }: { searchParams: Promise<{ q?: string; stage?: string; open?: string }> }) {
   // The searched list this address used to open is the records page now.
-  const { q, stage } = await searchParams;
+  const { q, stage, open } = await searchParams;
   if (q || stage) redirect(`/production/records?${new URLSearchParams({ ...(q && { q }), ...(stage && { stage }) })}`);
   const user = await requireUser();
   const co = user.companyId, my = (await getLocale()) === "my";
@@ -27,7 +27,7 @@ export default async function MillFloorPage({ searchParams }: { searchParams: Pr
           <Link href="/production/intake" className="ml-btn">{t("in.title")}</Link>
         </div>
       </header>
-      <MillFloor cards={cards} dryers={DRYERS} sizes={sizes} bags={bags} lastBag={lastBag} now={localNow()} canSetFees={can(user, "settings.manage")} />
+      <MillFloor key={open} open={open} cards={cards} dryers={DRYERS} sizes={sizes} bags={bags} lastBag={lastBag} now={localNow()} canSetFees={can(user, "settings.manage")} />
     </MillPage>
   );
 }

@@ -323,9 +323,8 @@ a { color: inherit; text-decoration: none; }
     position: fixed; top: var(--navbar-h); bottom: 0; left: 0; z-index: 60;
     width: min(290px, 86vw); height: calc(var(--full-dh) - var(--navbar-h));
     transform: translateX(-100%);
-    box-shadow: 0 0 40px rgb(0 0 0 / 0.35);
   }
-  body[data-nav-open="true"] .shell .sidebar { transform: translateX(0); }
+  body[data-nav-open="true"] .shell .sidebar { transform: translateX(0); box-shadow: 0 0 40px rgb(0 0 0 / 0.35); }
 
   /* The bar above already names the company and the currency, and it is on
      screen whether the drawer is open or not. Repeating it as the drawer's

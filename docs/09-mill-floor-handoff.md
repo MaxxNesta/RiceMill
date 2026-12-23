@@ -1,8 +1,8 @@
 # Handoff: the mill floor board
 
 Work in progress on branch `claude/project-thread-ecnjh4`, started 2026-12-23.
-Read this first, then continue from "What is left". Delete this file when the
-work is merged.
+Read this first, then continue from "What is left". When the work is
+merged, keep only "For the people who use it".
 
 ## What the owner decided (2026-12-23)
 
@@ -26,9 +26,11 @@ work is merged.
   `components/mill-floor.tsx`, `components/floor-forms.tsx`,
   `lib/mill-floor.ts`, and the last sections of `app/production.css`.
 - The old Batches page, without its board, is `/production/records`.
-- Loading and unloading a dryer, planning milling and packing open in the
-  panel. Receive paddy and Record output stay full pages. Hand back opens the
-  customer on Customer paddy.
+- Loading and unloading a dryer, sending to the mill, packing and handing rice
+  back open in the panel. Receive paddy and Record output stay full pages;
+  saving an output opened from a card returns to that card (`?open=<number>`).
+- Every purchase can be paid at once: the purchase invoice form and Receive
+  paddy both take cash or another payment method, in full or in part.
 - `rm0009`: a workers' fee in the fee rule (per basket, 0 to begin with), the
   services `SV-DRY` and `SV-LABOUR`, and three fee columns on `milling_batch`.
   A customer's invoice has a line for each fee.
@@ -43,19 +45,42 @@ work is merged.
 - When the mill keeps broken rice or bran as payment, it pays the milling fee
   first, then the workers, then the drying.
 
+## For the people who use it (owner, 2026-12-23)
+
+Floor workers use these screens, in Burmese, often on a phone. The rules the
+screens follow; keep to them when adding one:
+
+- One main button a card: the next job, in the workers' own words. Everything
+  else (money, history, records, times, operator) is folded, not removed.
+- A few choices are big buttons, not a list to open. Targets are 44 px or more.
+- Every stage has a line icon beside its word and colour. No emoji.
+- Boxes start empty; nothing a scale or meter shows is made up. A weight worked
+  out for them says so and asks for the real one.
+- A button that waits says what is missing. Odd figures (moisture not lower,
+  weight far from what the moisture says, yield over 75%, empty truck heavier
+  than full) get a warning and can still be saved, except an impossible one.
+- After a save, a sentence says what was saved and what comes next. It stays in
+  the panel. A refusal in English is led by "not saved" in Burmese.
+- Burmese text on the floor is 14.5 px or larger, line height 1.7.
+
+Read for this: Medhi and others, "Designing Mobile Interfaces for Novice and
+Low-Literacy Users" (pictures, local language, few levels, no typed text);
+UXmatters, "UX for the Industrial Environment" (gloves, colour with a label);
+Wikimedia Codex on type (Burmese needs a taller line).
+
+## Checked on a local copy
+
+Intake paid in cash; load, unload, plan, mill without drying; output for own
+paddy and for a customer in cash, in kind and part kind; packing without empty
+bags; part and full hand-back; cancel; rice bags bought and paid in full in
+cash. The customer invoice has a line for each fee. `node scripts/check.mjs`
+holds all invariants. Type check, lint and `npm run i18n:check` pass.
+
 ## What is left
 
-1. Run every step against a local test database with example records: load,
-   unload, plan, output (cash, in kind, part kind), pack, hand back, cancel.
-2. Check that the invoice lines, unpaid fee and own-batch fees are right, and
-   run `node scripts/check.mjs`.
-3. Look at the board and panel on a computer and a phone, in English and
-   Myanmar, light and dark. Have a Myanmar reader check the new wording.
-4. Update the Records and Production notes in `CLAUDE.md`.
-5. Ask the owner before opening a pull request or merging.
-
-Checked so far: type check, lint on the changed files, `npm run i18n:check`,
-and the migration on a fresh local database. The screens have not been tried.
+1. A Myanmar reader should check the wording, best by watching one worker
+   record a drying job without help.
+2. The owner merges the pull request (#8) after running the migration below.
 
 ## Before it goes live
 

@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useId, useState, useTransition } from "react";
-import { useTranslations } from "next-intl";
-import { ArrowUpRight, X } from "lucide-react";
+import { useLocale, useTranslations } from "next-intl";
+import { ArrowUpRight, CircleAlert, X } from "lucide-react";
 import { Card, Hint, Num } from "@/components/production-bits";
 import { ChannelPicker } from "@/components/channel-picker";
 import { notify } from "@/components/toast";
@@ -37,10 +37,27 @@ export function NumField({ label, value, onChange, unit, step = 1, wide = false 
 }) {
   return (
     <label className={`ml-field${wide ? " wide" : ""}`}>{label}
-      <span className="ml-input-unit"><input type="number" min="0" step={step} value={value} onChange={(e) => onChange(Number(e.target.value) || 0)} /><i>{unit}</i></span>
+      <span className="ml-input-unit"><input type="number" min="0" step={step} value={value || ""} placeholder="0" inputMode="decimal" onFocus={(e) => e.target.select()} onChange={(e) => onChange(Number(e.target.value) || 0)} /><i>{unit}</i></span>
     </label>
   );
 }
+
+/** A box in a count table, its unit inside: a phone has no room for the column headings. */
+export const Count = ({ label, unit, value, onChange, disabled }: { label: string; unit: string; value: number; onChange: (n: number) => void; disabled?: boolean }) => (
+  <span className="ml-input-unit"><input type="number" min="0" step="any" inputMode="decimal" disabled={disabled} aria-label={label} value={value || ""} placeholder="0"
+    onFocus={(e) => e.target.select()} onChange={(e) => onChange(Number(e.target.value) || 0)} /><i>{unit}</i></span>
+);
+
+/** What is still to fill in, said above the button that waits for it. */
+export const Miss = ({ text }: { text: string }) => (text ? <p className="ml-miss" role="status"><CircleAlert size={18} aria-hidden="true" />{text}</p> : null);
+
+/** The questions most loads can leave as they are, folded under the ones every load must answer. */
+export const Extra = ({ text, children }: { text: string; children: React.ReactNode }) => (
+  <details className="ml-extra"><summary>{text}</summary><div className="ml-fields">{children}</div></details>
+);
+
+/** A dryer by its name in the reader's language; one without a name shows its code. */
+export const dryerName = (t: ReturnType<typeof useTranslations>, code: string) => (t.has(`dryerName.${code}`) ? t(`dryerName.${code}`) : code);
 
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -69,8 +86,8 @@ export function PaddyQty({ label, kg, onKg, kgPerTin, max }: {
         </span>
       </span>
       <span className="ml-input-unit">
-        <input id={id} type="number" min="0" step="any" max={max === undefined ? undefined : toShown(max)} value={toShown(kg)}
-          onChange={(e) => set(Number(e.target.value) || 0)} /><i>{t(`unit.${unit}`)}</i>
+        <input id={id} type="number" min="0" step="any" max={max === undefined ? undefined : toShown(max)} value={toShown(kg) || ""} placeholder="0" inputMode="decimal"
+          onFocus={(e) => e.target.select()} onChange={(e) => set(Number(e.target.value) || 0)} /><i>{t(`unit.${unit}`)}</i>
       </span>
       <small>{unit === "kg" ? t("qty.asTins", { n: r2(kg / per) }) : t("qty.asKg", { n: Math.round(kg).toLocaleString("en-US") })}
         {max !== undefined && <>, {t("qty.max", { n: unit === "kg" ? Math.round(max).toLocaleString("en-US") : r2(max / per), unit: t(`unit.${unit}`) })}</>}</small>
@@ -91,14 +108,14 @@ export function IntakeForm({ suppliers, customers, varieties, rule, channels, ow
   const [customerId, setCustomerId] = useState("");
   const [varietyId, setVarietyId] = useState(varieties[0]?.id ?? "");
   const [mode, setMode] = useState<"kg" | "tins">("kg");
-  const [gross, setGross] = useState(9200);
-  const [tare, setTare] = useState(6700);
-  const [tins, setTins] = useState(120);
-  const [moisture, setMoisture] = useState(17.5);
-  const [impurity, setImpurity] = useState(1);
-  const [price, setPrice] = useState(14200);
-  const [transport, setTransport] = useState(60000);
-  const [unloading, setUnloading] = useState(12000);
+  const [gross, setGross] = useState(0);
+  const [tare, setTare] = useState(0);
+  const [tins, setTins] = useState(0);
+  const [moisture, setMoisture] = useState(0);
+  const [impurity, setImpurity] = useState(0);
+  const [price, setPrice] = useState(0);
+  const [transport, setTransport] = useState(0);
+  const [unloading, setUnloading] = useState(0);
   const [bay, setBay] = useState<string | null>(null);
   const [payMode, setPayMode] = useState<"credit" | "full" | "part">("credit");
   const [part, setPart] = useState(0);
@@ -118,8 +135,10 @@ export function IntakeForm({ suppliers, customers, varieties, rule, channels, ow
     ? receivePaddy({ key: post.key, supplierId, itemId: v.id, mode, gross, tare, tins, moisture, impurity, price,
         pay: payMode === "credit" ? null : { full: payMode === "full", amount: part, channelId: String(fd.get("payment_channel_id") ?? ""),
           reference: String(fd.get("payment_reference") ?? ""), accountId: String(fd.get("payment_account_id") ?? "") } })
-    : receiveCustomerPaddy({ key: post.key, customerId, itemId: v.id, mode, gross, tare, tins, moisture, impurity }));
-  const ready = net > 0 && (own ? owed > 0 && (payMode !== "part" || (part > 0 && !overPaid)) : !!customerId);
+    : receiveCustomerPaddy({ key: post.key, customerId, itemId: v.id, mode, gross, tare, tins, moisture, impurity }), (no) => t("fb.received", { no, kg: nf(net) }));
+  const miss = !own && !customerId ? t("act.noCustomer") : mode === "kg" && gross > 0 && tare >= gross ? t("fb.tareOver") : net <= 0 ? t("act.noWeight") : moisture <= 0 ? t("floor.miss.moisture")
+    : own && owed <= 0 ? t("act.noPrice") : own && payMode === "part" && part <= 0 ? t("in.missPay") : "";
+  const ready = !miss && !(own && overPaid);
 
   return (
     <div className="ml-plan">
@@ -161,14 +180,7 @@ export function IntakeForm({ suppliers, customers, varieties, rule, channels, ow
           <NumField label={t("in.impurity")} value={impurity} onChange={setImpurity} unit="%" step={0.1} />
           {own && <>
             <NumField label={t("in.price")} value={price} onChange={setPrice} unit={t("unit.mmk")} />
-            <NumField label={t("in.transport")} value={transport} onChange={setTransport} unit={t("unit.mmk")} />
-            <NumField label={t("in.unloading")} value={unloading} onChange={setUnloading} unit={t("unit.mmk")} />
           </>}
-          <label className="ml-field">{t("in.bay")}
-            <select value={bay ?? autoBay} onChange={(e) => setBay(e.target.value)}>
-              {["wet", "dry", "toll"].map((b) => <option key={b} value={b}>{t(`bay.${b}`)}</option>)}
-            </select>
-          </label>
         </div>
         {own && channels.length > 0 && <>
           <fieldset className="ml-choice ml-choice-sm">
@@ -185,6 +197,18 @@ export function IntakeForm({ suppliers, customers, varieties, rule, channels, ow
           </div>}
           {overPaid && <p className="ml-err">{t("in.payOver", { v: nf(owed) })}</p>}
         </>}
+        <Extra text={own ? t("in.more") : t("in.bay")}>
+          {own && <>
+            <NumField label={t("in.transport")} value={transport} onChange={setTransport} unit={t("unit.mmk")} />
+            <NumField label={t("in.unloading")} value={unloading} onChange={setUnloading} unit={t("unit.mmk")} />
+          </>}
+          <label className="ml-field">{t("in.bay")}
+            <select value={bay ?? autoBay} onChange={(e) => setBay(e.target.value)}>
+              {["wet", "dry", "toll"].map((b) => <option key={b} value={b}>{t(`bay.${b}`)}</option>)}
+            </select>
+          </label>
+        </Extra>
+        <Miss text={miss} />
         <div className="ml-form-foot">
           <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{own ? t("in.title") : t("in.custSubmit")}</button>
           <PostStatus post={post} />
@@ -195,7 +219,7 @@ export function IntakeForm({ suppliers, customers, varieties, rule, channels, ow
         {/* The answer first, then how it was worked out, then the fine print; what it posts set apart below. */}
         <section className="card ml-sum" aria-label={t("form.auto")}>
           <header className="ml-sum-head">
-            <span>{own ? t("in.owed") : t("in.net")}</span>
+            <span>{own ? (payMode === "full" ? t("in.paysNow") : t("in.owed")) : t("in.net")}</span>
             <b className="ml-sum-total"><Num v={own ? owed : net} unit={own ? t("unit.mmk") : t("unit.kg")} /></b>
             <small>{own ? t("in.perKg", { mmk: nf(net ? owed / net : 0) }) : t("in.asTins", { n: (net / perTin).toFixed(1) })}</small>
           </header>
@@ -272,15 +296,16 @@ export function DryingForm({ sources, floor, dryers, now }: { sources: Source[];
   // null: all that is free, so the amount follows the stock until someone types one.
   const [kg, setKg] = useState<number | null>(null);
   const [dryer, setDryer] = useState(dryers[0] ?? "");
-  const [moisture, setMoisture] = useState(18);
+  const [moisture, setMoisture] = useState(0);
   const [start, setStart] = useState(now);
   const post = usePost();
   const pick = (p: Pick) => { setKey(p.key); setKg(null); };
   const amount = cur ? Math.min(kg ?? cur.maxKg, cur.maxKg) : 0;
-  const ready = !!cur && amount > 0 && !!dryer && !!start;
+  const miss = !cur ? "" : amount <= 0 ? t("act.noWeight") : moisture <= 0 ? t("floor.miss.moisture") : "";
+  const ready = !!cur && !miss && !!dryer && !!start;
   // Water leaves, dry matter stays: what the load should weigh once dried to the usual moisture.
   const dryOut = moisture > DRY_TO ? amount * (100 - moisture) / (100 - DRY_TO) : amount;
-  const submit = () => post.run(() => startDrying({ key: post.key, source: sourceOf(cur!, amount) as BatchSource, dryer, moistureIn: moisture, startedAt: start }));
+  const submit = () => post.run(() => startDrying({ key: post.key, source: sourceOf(cur!, amount) as BatchSource, dryer, moistureIn: moisture, startedAt: start }), () => t("fb.loaded", { kg: nf(amount), dryer: dryerName(t, dryer) }));
 
   return (
     <div className="ml-plan">
@@ -289,10 +314,11 @@ export function DryingForm({ sources, floor, dryers, now }: { sources: Source[];
           empty={<>{t("dr.noSource")} <Link href="/production/intake" className="ml-rule-link">{t("in.title")}</Link></>} />
         {cur && <div className="ml-fields">
           <PaddyQty label={t("dr.amount")} kg={amount} onKg={setKg} kgPerTin={cur.kgPerTin} max={cur.maxKg} />
-          <label className="ml-field">{t("dr.unit")}<select value={dryer} onChange={(e) => setDryer(e.target.value)}>{dryers.map((d) => <option key={d}>{d}</option>)}</select></label>
+          <label className="ml-field">{t("dr.unit")}<select value={dryer} onChange={(e) => setDryer(e.target.value)}>{dryers.map((d) => <option key={d} value={d}>{dryerName(t, d)}</option>)}</select></label>
           <NumField label={t("dr.moistureIn")} value={moisture} onChange={setMoisture} unit="%" step={0.1} />
           <label className="ml-field">{t("dr.start")}<input type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} /></label>
         </div>}
+        <Miss text={miss} />
         <div className="ml-form-foot">
           <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{t("dr.startSubmit")}</button>
           <PostStatus post={post} />
@@ -324,29 +350,35 @@ export function DryingForm({ sources, floor, dryers, now }: { sources: Source[];
 }
 
 /** Unloading a dryer: when, the final moisture and weight, the husk burnt. */
-export function UnloadForm({ d, now, onDone }: { d: DryerLoad; now: string; onDone?: (no: string) => void }) {
+export function UnloadForm({ d, now, onDone }: { d: DryerLoad; now: string; onDone?: (no: string, said: string) => void }) {
   const t = useTranslations("mill");
   const [end, setEnd] = useState(now);
   const [m, setM] = useState(DRY_TO);
   // Water leaves, dry matter stays: the weight the moisture alone explains.
   const expected = d.kg * (100 - d.moistureIn) / (100 - m);
-  const [kg, setKg] = useState(0);
+  // The worked-out weight stands in the box until the scale's own is typed.
+  const [typed, setKg] = useState<number | null>(null);
   const [fuel, setFuel] = useState(0);
-  const post = usePost(onDone);
-  const out = kg || Math.min(d.kg, Math.round(expected));
+  const post = usePost(onDone, !!onDone);
+  const out = typed ?? Math.min(d.kg, Math.round(expected));
   return (
-    <form className="ml-floor-form" onSubmit={(e) => { e.preventDefault(); post.run(() => finishDrying({ id: d.id, endedAt: end, moistureOut: m, dryKg: out, fuelKg: fuel })); }}>
+    <form className="ml-floor-form" onSubmit={(e) => { e.preventDefault(); post.run(() => finishDrying({ id: d.id, endedAt: end, moistureOut: m, dryKg: out, fuelKg: fuel }), () => t("fb.unloaded", { kg: nf(out) })); }}>
       <div className="ml-fields">
-        <label className="ml-field">{t("dr.end")}<input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
         <NumField label={t("dr.finalM")} value={m} onChange={setM} unit="%" step={0.1} />
         <label className="ml-field">{t("dr.finalKg")}
-          <span className="ml-input-unit"><input type="number" min="0" max={d.kg} value={kg || ""} placeholder={nf(expected)}
-            onChange={(e) => setKg(Math.min(d.kg, Number(e.target.value) || 0))} /><i>{t("unit.kg")}</i></span>
+          <span className="ml-input-unit"><input type="number" min="0" max={d.kg} inputMode="decimal" value={out || ""} placeholder="0"
+            onFocus={(e) => e.target.select()} onChange={(e) => setKg(Math.min(d.kg, Number(e.target.value) || 0))} /><i>{t("unit.kg")}</i></span>
         </label>
-        <NumField label={t("dr.fuel")} value={fuel} onChange={setFuel} unit={t("unit.kg")} />
       </div>
+      {typed === null && <p className="ml-quiet">{t("dr.weighIt")}</p>}
+      <Extra text={t("floor.moreEnd", { t: end.slice(11) })}>
+        <label className="ml-field wide">{t("dr.end")}<input type="datetime-local" value={end} onChange={(e) => setEnd(e.target.value)} /></label>
+        <NumField label={t("dr.fuel")} value={fuel} onChange={setFuel} unit={t("unit.kg")} wide />
+      </Extra>
+      <Miss text={m <= 0 ? t("floor.miss.moisture") : out <= 0 ? t("act.noWeight") : m >= d.moistureIn ? t("fb.notDrier", { m: d.moistureIn })
+        : typed !== null && Math.abs(out - expected) > expected * 0.05 ? t("fb.oddWeight", { kg: nf(expected) }) : ""} />
       <div className="ml-form-foot">
-        <button type="submit" className="ml-btn" disabled={post.pending || out <= 0}>{t("dr.finish")}</button>
+        <button type="submit" className="ml-btn" disabled={post.pending || out <= 0 || m <= 0}>{t("dr.finish")}</button>
         <PostStatus post={post} />
       </div>
     </form>
@@ -363,7 +395,7 @@ function DryerRow({ d, now }: { d: DryingRow; now: string }) {
     <li className="k-dry">
       <p className="ml-floor-head"><b>{d.no}</b><span>{what}</span>
         <CancelBatch kind="drying" id={d.id} /></p>
-      <p className="ml-quiet">{nf(d.kg)} {t("unit.kg")}, {d.moistureIn}% · {t("dr.since", { dryer: d.dryer, t: d.startedAt.slice(5) })}</p>
+      <p className="ml-quiet">{nf(d.kg)} {t("unit.kg")}, {d.moistureIn}% · {t("dr.since", { dryer: dryerName(t, d.dryer), t: d.startedAt.slice(5) })}</p>
       {d.dryKg ? (
         <p className="ml-floor-done">{t("dr.driedTo", { kg: nf(d.dryKg), m: d.moistureOut ?? 0 })}
           <small>{t("dr.shrinkPct", { pct: (((d.kg - d.dryKg) / d.kg) * 100).toFixed(1) })}</small>
@@ -374,10 +406,10 @@ function DryerRow({ d, now }: { d: DryingRow; now: string }) {
 }
 
 /** Cancel a planned milling batch or a dryer load, by name: its paddy is free again. Asks first. */
-export function CancelBatchButton({ id, kind = "milling" }: { id: string; kind?: "drying" | "milling" }) {
+export function CancelBatchButton({ id, kind = "milling", onDone }: { id: string; kind?: "drying" | "milling"; onDone?: (no: string, said: string) => void }) {
   const t = useTranslations("mill");
   const router = useRouter();
-  const post = usePost();
+  const post = usePost(onDone, !!onDone);
   return (
     <button type="button" className="ml-quiet-act danger" disabled={post.pending}
       onClick={() => { if (confirm(t("act.cancelAsk"))) post.run(async () => { const r = await cancelMillBatch({ kind, id }); if ("ok" in r) router.refresh(); return r; }, (no) => t("act.cancelled", { no })); }}>
@@ -420,7 +452,7 @@ export function MillingForm({ sources, dried, open, recovery, bagKg, now }: {
   const rice = (dryKg * recovery) / 100;
   const queue = open.filter((b) => b.line === line);
   const ready = !!cur && amount > 0 && !!start;
-  const submit = () => post.run(() => planMilling({ key: post.key, from: sourceOf(cur!, amount), line, shift, operator, startsAt: start }));
+  const submit = () => post.run(() => planMilling({ key: post.key, from: sourceOf(cur!, amount), line, shift, operator, startsAt: start }), (no) => t("fb.planned", { no, line: t("lineName", { n: line }) }));
 
   return (
     <div className="ml-plan">
@@ -490,7 +522,10 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
     brokenB: { bags: 0, loose: 0 }, bran: { bags: 0, loose: 0 }, husk: { bags: 0, loose: 0 },
   });
   const [pick, setSettle] = useState<Settle>(toll.settles[0]);
-  const post = usePost();
+  // Opened for one batch: only that one shows until another is asked for, and saving goes back to its card.
+  const [others, setOthers] = useState(!open.some((x) => x.no === batchNo));
+  const router = useRouter();
+  const post = usePost(() => { if (b && b.no === batchNo) router.push(`/production?open=${encodeURIComponent(b.no)}`); });
   const own = b?.own ?? true;
   // Yield on what went into the mill: the dried weight when the paddy was dried first.
   const paddyKg = b ? b.dryKg ?? b.kg : 0;
@@ -514,7 +549,7 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
   const ready = !!b && head > 0 && loss >= 0;
   const submit = () => post.run(() => own
     ? millPaddy({ key: post.key, batchId: b!.id, out })
-    : chargeTollFee({ key: post.key, batchId: b!.id, out, settle }));
+    : chargeTollFee({ key: post.key, batchId: b!.id, out, settle }), () => t(own ? "fb.milledOwn" : "fb.milledCust", { kg: nf(head) }));
 
   // The batch just recorded drops off the list: keep its document link in view.
   if (open.length === 0) return (
@@ -529,7 +564,7 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
         <fieldset className="ml-choice ml-choice-sm">
           <legend>{t("out.batch")}</legend>
           <div className="ml-switch ml-col">
-            {open.map((x) => (
+            {open.filter((x) => others || x.id === b?.id).map((x) => (
               <label key={x.id} className={x.own ? "k-mil" : "k-cus"}>
                 <input type="radio" checked={b?.id === x.id} onChange={() => setBatchId(x.id)} /><b>{x.no}</b>
                 <span>{x.own ? `${x.variety}, ${t("ownPaddy")}` : `${x.label}, ${x.variety}`}: {nf(x.dryKg ?? x.kg)} {t("unit.kg")}{x.tins ? ` (${r2(x.tins)} ${t("unit.tins")})` : ""}
@@ -537,6 +572,7 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
               </label>
             ))}
           </div>
+          {!others && open.length > 1 && <button type="button" className="ml-quiet-act" onClick={() => setOthers(true)}>{t("out.otherBatch")}</button>}
         </fieldset>
         <table className="ml-count-grid">
           <thead><tr><th /><th>{t("out.bags")}</th><th>{t("out.loose")}</th><th>{t("unit.kg")}</th></tr></thead>
@@ -544,8 +580,8 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
             {PRODUCTS.map((p) => (
               <tr key={p}>
                 <th scope="row">{t(`pname.${p}`)}{bagKg[p] > 0 && <small className="ml-bagkg">{t("out.bagOf", { kg: bagKg[p] })}</small>}</th>
-                <td><input type="number" min="0" disabled={!bagKg[p]} aria-label={`${t(`pname.${p}`)}: ${t("out.bags")}`} value={rows[p].bags} onChange={(e) => set(p, "bags", Number(e.target.value) || 0)} /></td>
-                <td><input type="number" min="0" aria-label={`${t(`pname.${p}`)}: ${t("out.loose")}`} value={rows[p].loose} onChange={(e) => set(p, "loose", Number(e.target.value) || 0)} /></td>
+                <td><Count label={`${t(`pname.${p}`)}: ${t("out.bags")}`} unit={t("unit.bags")} value={rows[p].bags} onChange={(n) => set(p, "bags", n)} disabled={!bagKg[p]} /></td>
+                <td><Count label={`${t(`pname.${p}`)}: ${t("out.loose")}`} unit={t("unit.kg")} value={rows[p].loose} onChange={(n) => set(p, "loose", n)} /></td>
                 <td className="ml-count-kg">{nf(out[p])}</td>
               </tr>
             ))}
@@ -553,7 +589,7 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
         </table>
         {loss < 0 && <p className="ml-err">{t("act.outOverIn")}</p>}
         {!own && (
-          <fieldset className="ml-choice">
+          <fieldset className="ml-choice ml-settle">
             <legend>{t("out.settle")}</legend>
             <div className="ml-switch">
               {toll.settles.includes("cash") && <label><input type="radio" checked={settle === "cash"} onChange={() => setSettle("cash")} /><b>{t("settle.cash")}</b><span>{t("settle.cashSub", { fee: nf(fee.cash) })}</span></label>}
@@ -562,6 +598,7 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
             </div>
           </fieldset>
         )}
+        <Miss text={head <= 0 ? t("act.noRice") : pct > 75 ? t("fb.oddYield", { pct: pct.toFixed(0) }) : ""} />
         <div className="ml-form-foot">
           <button type="submit" className="ml-btn" disabled={!ready || post.pending}>{own ? t("out.submit") : t("out.charge")}</button>
           <PostStatus post={post} />
@@ -636,7 +673,7 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
   const ready = !!cur && !!size && n > 0;
   const submit = () => post.run(() => packRice({
     key: post.key, batchId: cur!.batch.batchId, itemId: cur!.itemId, sizeId: size!.id, bags: n, bagItemId: bagItemId || null,
-  }));
+  }), (no) => t("fb.packed", { no, n, size: size!.name }));
 
   if (picks.length === 0) return (
     <div className="ml-form">
@@ -708,9 +745,13 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
 
 /* ------------------------------------------------------------ posting -- */
 
-/** One posting from a floor form: a fresh key per document, so a double click posts once. */
-export function usePost(onDone?: (no: string) => void) {
-  const t = useTranslations("mill");
+/**
+ * One posting from a floor form: a fresh key per document, so a double click
+ * posts once. It says what was saved in a toast; with `sayHere` the caller
+ * shows the sentence itself, where it stays until read.
+ */
+export function usePost(onDone?: (no: string, said: string) => void, sayHere = false) {
+  const t = useTranslations("mill"), locale = useLocale();
   const [key, setKey] = useState(() => crypto.randomUUID());
   const [pending, start] = useTransition();
   const [result, setResult] = useState<MillResult | MillSaved | null>(null);
@@ -718,12 +759,15 @@ export function usePost(onDone?: (no: string) => void) {
   const run = (call: () => Promise<MillResult | MillSaved>, ok?: (no: string) => string) => start(async () => {
     let r: MillResult | MillSaved;
     try { r = await call(); } catch { r = { error: t("act.failed") }; }
+    // The books speak English when they refuse; a Burmese reader is told first that nothing was saved.
+    if ("error" in r && locale === "my" && !/[\u1000-\u109F]/.test(r.error)) r = { error: t("act.refused", { why: r.error }) };
     setResult(r);
     if ("ok" in r) {
       setKey(crypto.randomUUID());
       const no = "docNo" in r ? r.docNo : r.no;
-      notify("success", ok ? ok(no) : no ? t("act.saved", { no }) : t("act.savedPlain"));
-      onDone?.(no);
+      const said = ok ? ok(no) : no ? t("act.saved", { no }) : t("act.savedPlain");
+      if (!sayHere) notify("success", said, t("act.savedTitle"));
+      onDone?.(no, said);
     } else notify("error", r.error);
   });
   return { key, pending, result, run };

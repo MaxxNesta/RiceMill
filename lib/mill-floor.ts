@@ -4,8 +4,8 @@ import {
   batchFees, batchOutputs, dryingHistory, freeSources, localNow, looseRice, millingHistory, packingHistory,
   type BatchFees, type DryingRecord, type MillingRecord, type OutputLine, type Packable,
 } from "./mill-batches";
-import { customerPaddy, millMasters, tollRule } from "./paddy";
-import type { TollRule } from "./toll-rules";
+import { customerPaddy, millMasters, tollRule, type CustomerPaddy } from "./paddy";
+import { BACK_KEYS, type BackKey, type TollRule } from "./toll-rules";
 
 /**
  * The mill floor (/production): one card for each lot or batch still on its
@@ -25,6 +25,7 @@ export type FloorJob =
   | { do: "unload"; id: string; kg: number; moistureIn: number }
   | { do: "plan"; dryingId: string; kg: number }
   | { do: "pack"; batchId: string; items: Packable["items"] }
+  | { do: "handBack"; cust: Pick<CustomerPaddy, "id" | "name" | "due">; bagKg: Record<BackKey, number> }
   | { do: "open"; href: string };
 export type FloorRow = { k: string; v: string; strong?: boolean };
 export type FloorCard = {
@@ -33,7 +34,7 @@ export type FloorCard = {
   nos: string[];
   no: string; own: boolean; who: string; variety: string;
   stage: FloorStage; lane: Lane; running: boolean;
-  kg: number; tins: number | null; unit: "paddy" | "rice" | "loose";
+  kg: number; tins: number | null; unit: "paddy" | "loose" | "owed";
   at: number; steps: FloorStep[]; job: FloorJob;
   cancel: { kind: "drying" | "milling"; id: string } | null;
   facts: FloorRow[]; money: FloorRow[]; moneyNote: string | null;
@@ -46,6 +47,7 @@ const LANE: Record<FloorStage, Lane> = {
 };
 const STEP_LANE: Record<string, Lane> = { weigh: "intake", drying: "drying", milling: "milling", packing: "packing", dispatch: "dispatch", handBack: "dispatch" };
 const nf = (v: number) => Math.round(v).toLocaleString("en-US");
+const ORDER = ["head", "broken", "bran", "husk"];
 const byProduct = (l: OutputLine) => !l.product?.startsWith("head");
 
 export async function millFloor(co: string, my: boolean, seeCost: boolean): Promise<FloorCard[]> {
@@ -55,9 +57,10 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
   ]);
   const now = localNow().replace("T", " ");
   const kg = (v: number) => `${nf(v)} ${t("unit.kg")}`, mmk = (v: number) => `${nf(v)} ${t("unit.mmk")}`;
+  const dryer = (code: string) => (t.has(`dryerName.${code}`) ? t(`dryerName.${code}`) : code);
   const when = (s: string | null | undefined) => {
     if (!s) return "";
-    const day = new Date(`${s.slice(0, 10)}T00:00:00Z`).toLocaleDateString(my ? "my-MM" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+    const day = new Date(`${s.slice(0, 10)}T00:00:00Z`).toLocaleDateString(my ? "my-MM-u-nu-latn" : "en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
     return s.length > 10 ? `${day}, ${s.slice(11, 16)}` : day;
   };
   const lots = new Map(customers.flatMap((c) => c.lots.map((l) => [l.no, l] as const)));
@@ -65,15 +68,19 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
   const looseOf = new Map(loose.map((b) => [b.batchId, b]));
   const owed = new Map(customers.map((c) => [c.id, c]));
   const costOf = new Map(masters.varieties.map((v) => [v.name, v.costPerKg]));
+  const backBag = Object.fromEntries(BACK_KEYS.map((k) => [k, masters.products[k]?.bagKg ?? 0])) as Record<BackKey, number>;
   const nameOf = (label: string) => label.slice(0, label.lastIndexOf(", "));
 
-  const open = batches.flatMap((b): { b: MillingRecord; stage: FloorStage }[] => {
+  const handing = new Set<string>();
+  const open = [...batches].sort((a, z) => (z.closedAt ?? "").localeCompare(a.closedAt ?? "")).flatMap((b): { b: MillingRecord; stage: FloorStage }[] => {
     if (b.status === "cancelled") return [];
     // Nobody records the moment a run starts, so it counts as running from its planned start.
     if (b.status === "planned") return [{ b, stage: b.startsAt <= now ? "inMill" : "toMill" }];
     if (b.own) return looseOf.has(b.id) ? [{ b, stage: "toPack" }] : [];
-    // shortcut: hand-backs are recorded per customer, not per batch, so a customer's batch leaves the floor once nothing is owed to them.
-    return (owed.get(b.customerId ?? "")?.riceDueKg ?? 0) > 0 ? [{ b, stage: "toHandBack" }] : [];
+    // Hand-backs are recorded per customer, not per batch: one card a customer, on their latest batch, until nothing is owed.
+    if (!b.customerId || handing.has(b.customerId) || (owed.get(b.customerId)?.riceDueKg ?? 0) <= 0) return [];
+    handing.add(b.customerId);
+    return [{ b, stage: "toHandBack" }];
   });
   const outputs = await batchOutputs(co, my, open.filter((x) => x.b.status === "milled").map((x) => x.b));
 
@@ -88,8 +95,8 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
       weigh: x.own ? { fact: t("floor.fromStore", { kg: nf(x.kg) }), at: "" }
         : { fact: lot ? t("floor.brought", { tins: nf(lot.tins), kg: nf(lot.kg) }) : kg(x.kg), at: when(lot?.receivedOn) },
       drying: d ? (d.dryKg
-          ? { fact: t("floor.dried", { kg: nf(d.dryKg), dryer: d.dryer, m: d.moistureOut ?? "" }), at: when(d.endedAt) }
-          : { fact: t("floor.inDryer", { dryer: d.dryer, m: d.moistureIn }), at: when(d.startedAt) })
+          ? { fact: t("floor.dried", { kg: nf(d.dryKg), dryer: dryer(d.dryer), m: d.moistureOut ?? "" }), at: when(d.endedAt) }
+          : { fact: t("floor.inDryer", { dryer: dryer(d.dryer), m: d.moistureIn }), at: when(d.startedAt) })
         : { fact: b ? t("stepx.noDry") : t("floor.nextStep"), at: "" },
       milling: !b ? { fact: t(d?.dryKg ? "floor.nextStep" : "step.notYet"), at: "" }
         : b.riceKg != null && b.closedAt ? { fact: t("stepx.milled", { rice: nf(b.riceKg), pct: ((b.riceKg / paddy) * 100).toFixed(1) }), at: when(b.closedAt) }
@@ -121,7 +128,8 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
       ...(d?.dryKg ? [{ k: t("floor.afterDrying"), v: kg(d.dryKg) }] : []),
       ...(d ? [{ k: t("rec.moisture"), v: d.moistureOut != null ? t("floor.moistFromTo", { a: d.moistureIn, b: d.moistureOut }) : `${d.moistureIn}%` }] : []),
       ...(b ? [{ k: t("plan.line"), v: `${t("lineName", { n: b.line })}, ${t(`plan.${b.shift}`)}${b.operator ? `, ${b.operator}` : ""}` }] : []),
-      ...out.map((l) => ({ k: l.name ?? t(`pname.${l.product}`), v: kg(l.kg) })),
+      // Rice first, then broken rice, then bran.
+      ...[...out].sort((a, z) => ORDER.findIndex((o) => a.product?.startsWith(o)) - ORDER.findIndex((o) => z.product?.startsWith(o))).map((l) => ({ k: l.name ?? t(`pname.${l.product}`), v: kg(l.kg) })),
       ...(b?.riceKg != null ? [{ k: t("prod.recovery"), v: `${((b.riceKg / paddy) * 100).toFixed(1)}%` }] : []),
       ...(b?.closedAt && !x.own ? [{ k: t("floor.owedAll", { name: x.who }), v: kg(owed.get(b.customerId ?? "")?.riceDueKg ?? 0), strong: true }] : []),
     ];
@@ -196,13 +204,16 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
       return card(stage, { own: b.own, who: b.own ? "" : nameOf(b.label), variety: b.variety, lotNo: b.lotNo, kg: b.kg, tins: b.tins, b, load: b.dryNo ? loadOf.get(b.dryNo) : undefined },
         planned ? 2 : 3, b.tins ?? b.kg / b.kgPerTin, {
           key: b.id, nos: [b.no, b.dryNo ?? "", b.lotNo ?? ""], no: b.lotNo ?? b.no,
-          amount: stage === "toPack" ? looseKg : b.riceKg ?? b.dryKg ?? b.kg, unit: stage === "toPack" ? "loose" : planned ? "paddy" : "rice",
+          amount: stage === "toPack" ? looseKg : stage === "toHandBack" ? owed.get(b.customerId!)!.riceDueKg : b.dryKg ?? b.kg,
+          unit: stage === "toPack" ? "loose" : stage === "toHandBack" ? "owed" : "paddy",
           cancel: planned ? { kind: "milling", id: b.id } : null,
           job: planned ? { do: "open", href: `/production/output?batch=${encodeURIComponent(b.no)}` }
             : left ? { do: "pack", batchId: b.id, items: left.items }
-            : { do: "open", href: `/production/customers?customer=${b.customerId}` },
+            : { do: "handBack", cust: { id: b.customerId!, name: owed.get(b.customerId!)!.name, due: owed.get(b.customerId!)!.due }, bagKg: backBag },
           links: [...lotLink(b.lotNo), ...(b.dryNo ? [{ label: b.dryNo, href: `/production/drying/history?q=${encodeURIComponent(b.dryNo)}` }] : []),
-            { label: b.no, href: `/production/${b.no}` }, ...(b.docId ? [{ label: b.docNo ?? "", href: `/documents/${b.docId}` }] : [])],
+            { label: b.no, href: `/production/${b.no}` }, ...(b.docId ? [{ label: b.docNo ?? "", href: `/documents/${b.docId}` }] : []),
+            ...(b.customerId ? [{ label: t("cust.title"), href: `/production/customers?customer=${b.customerId}` }] : []),
+            ...(b.customerId && (fees.get(b.id)?.due ?? 0) > 0 ? [{ label: t("cust.takeFee", { n: nf(fees.get(b.id)!.due) }), href: "/finance/cash-receipt" }] : [])],
         });
     }),
   ];
