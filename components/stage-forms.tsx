@@ -11,7 +11,7 @@ import { notify } from "@/components/toast";
 import { deduct, roundMoney, type PaddyRule } from "@/lib/paddy-rules";
 import { feeParts, tollFee, type Keepable, type Settle, type TollRule } from "@/lib/toll-rules";
 import {
-  cancelMillBatch, chargeTollFee, finishDrying, millPaddy, packRice, planMilling, receiveCustomerPaddy, receivePaddy, startDrying,
+  cancelMillBatch, chargeTollFee, finishDrying, leaveLoose, millPaddy, packRice, planMilling, receiveCustomerPaddy, receivePaddy, startDrying,
   type BatchSource, type MillResult, type MillSaved,
 } from "@/lib/actions";
 import type { PaddyVariety, Party } from "@/lib/paddy";
@@ -637,16 +637,36 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
 
 /* ------------------------------------------------------------------- FG -- */
 
-/** The biggest bag the loose rice still fills, so what is left of a batch does not start on a bag it cannot fill. */
-export const fitting = (sizes: PackSize[], looseKg: number) => sizes.find((z) => z.kg <= looseKg + 1e-9) ?? sizes[0];
+/**
+ * The biggest bag the loose rice still fills, so what is left of a batch does
+ * not start on a bag it cannot fill; less than any bag goes into the smallest.
+ */
+export const fitting = (sizes: PackSize[], looseKg: number) => sizes.find((z) => z.kg <= looseKg + 1e-9) ?? sizes[sizes.length - 1];
 
-/** Why packing cannot go ahead, said where the button is: nothing fills a bag, or the empty bags have run out. */
-export function PackBlock({ max, n, bag }: { max: number; n: number; bag?: EmptyBag }) {
+/** Less loose than one bag of the size holds: it goes into one bag, part filled (rm0010). */
+export const partOfBag = (looseKg: number, size: PackSize | undefined, max: number) => (size && max === 0 && looseKg > 0.005 ? r2(looseKg) : null);
+
+/** Why packing cannot go ahead, said where the button is: the empty bags have run out. A part-filled bag says so. */
+export function PackBlock({ n, bag, part, size }: { n: number; bag?: EmptyBag; part?: number | null; size?: PackSize }) {
   const t = useTranslations("mill");
-  if (max === 0) return <p className="ml-err">{t("pk.tooLittle")}</p>;
   if (bag && (n > bag.onHand || bag.onHand < 1)) return (
     <p className="ml-err">{t("pk.shortBags", { n: nf(bag.onHand) })} <Link href="/purchases/new" className="ml-rule-link">{t("pk.buyBags")}</Link></p>);
+  if (part && size) return <p className="ml-quiet">{t("pk.partNote", { kg: part.toLocaleString("en-US"), size: size.name })}</p>;
   return null;
+}
+
+/** The other way to finish a product: what it still has loose is not bagged, and stays in stock to sell by the kg. */
+export function LeaveLoose({ batchId, itemId, name, kg, onDone }: { batchId: string; itemId: string; name: string; kg: number; onDone?: (no: string, said: string) => void }) {
+  const t = useTranslations("mill");
+  const post = usePost(onDone);
+  return (
+    <p className="ml-quiet">
+      <button type="button" className="ml-quiet-act" disabled={post.pending} aria-busy={post.pending}
+        onClick={() => post.run(() => leaveLoose({ batchId, itemId }), () => t("fb.leftLoose", { name, kg: r2(kg).toLocaleString("en-US") }))}>
+        {t("pk.leaveLoose", { name, kg: r2(kg).toLocaleString("en-US") })}
+      </button> <Hint text={t("pk.leaveHint")} />
+    </p>
+  );
 }
 
 /** Packing: loose rice from a milled batch into bags of one size; the empty bags' cost goes into the rice. */
@@ -665,15 +685,16 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
   const bagItemId = bagChoice === null ? (size && lastBag[size.id]) || "" : bagChoice;
   const bag = empties.find((e) => e.id === bagItemId);
   const max = cur && size ? Math.floor(cur.looseKg / size.kg + 1e-9) : 0;
+  const part = partOfBag(cur?.looseKg ?? 0, size, max);
   // null: all the loose rice fills (and the empty bags allow), until someone types a number.
   const [count, setCount] = useState<number | null>(null);
-  const n = Math.min(count ?? (bag ? Math.min(max, Math.floor(bag.onHand)) : max), max);
-  const kg = size ? n * size.kg : 0;
+  const n = part ? 1 : Math.min(count ?? (bag ? Math.min(max, Math.floor(bag.onHand)) : max), max);
+  const kg = part ?? (size ? n * size.kg : 0);
   const post = usePost();
   const ready = !!cur && !!size && n > 0;
   const submit = () => post.run(() => packRice({
-    key: post.key, batchId: cur!.batch.batchId, itemId: cur!.itemId, sizeId: size!.id, bags: n, bagItemId: bagItemId || null,
-  }), (no) => t("fb.packed", { no, n, size: size!.name }));
+    key: post.key, batchId: cur!.batch.batchId, itemId: cur!.itemId, sizeId: size!.id, bags: n, bagItemId: bagItemId || null, partKg: part,
+  }), (no) => part ? t("fb.packedPart", { no, kg: part.toLocaleString("en-US"), size: size!.name }) : t("fb.packed", { no, n, size: size!.name }));
 
   if (picks.length === 0) return (
     <div className="ml-form">
@@ -701,11 +722,11 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
               {sizes.map((z) => <option key={z.id} value={z.id}>{z.name}</option>)}
             </select>
           </label>
-          <label className="ml-field">{t("pk.bags")}
+          {!part && <label className="ml-field">{t("pk.bags")}
             <span className="ml-input-unit"><input type="number" min="0" max={max} step="1" value={n || ""}
               onChange={(e) => setCount(Math.max(0, Math.floor(Number(e.target.value) || 0)))} /><i>{t("unit.bags")}</i></span>
             <small>{t("pk.max", { n: max })}</small>
-          </label>
+          </label>}
           <label className="ml-field">{t("pk.empty")}
             <select value={bagItemId} onChange={(e) => setBag(e.target.value)}>
               <option value="">{t("pk.noEmpty")}</option>
@@ -713,11 +734,12 @@ export function PackingForm({ packable, sizes, bags: empties, lastBag, pick }: {
             </select>
           </label>
         </div>
-        <PackBlock max={max} n={n} bag={bag} />
+        <PackBlock n={n} bag={bag} part={part} size={size} />
         <div className="ml-form-foot">
           <button type="submit" className="ml-btn" aria-busy={post.pending} disabled={!ready || post.pending || (!!bag && n > bag.onHand)}>{t("pk.submit")}</button>
           <PostStatus post={post} />
         </div>
+        {cur && <LeaveLoose key={cur.key} batchId={cur.batch.batchId} itemId={cur.itemId} name={cur.name} kg={cur.looseKg} />}
       </form>
 
       <aside className="ml-plan-side ml-one">

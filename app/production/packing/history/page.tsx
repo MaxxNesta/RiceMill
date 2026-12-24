@@ -21,7 +21,7 @@ export default async function PackingHistory({ searchParams }: { searchParams: P
   const days = lastDays(14);
   const bagDays = days.map((date) => ({ date, bags: rows.filter((p) => p.date === date).reduce((s, p) => s + p.bags, 0) }));
   const top = Math.max(1, ...bagDays.map((d) => d.bags));
-  const packedKg = rows.reduce((s, p) => s + p.bags * p.sizeKg, 0);
+  const packedKg = rows.reduce((s, p) => s + p.kg, 0);
   const looseKg = loose.reduce((s, b) => s + b.items.reduce((x, i) => x + i.looseKg, 0), 0);
   const share = packedKg + looseKg ? (packedKg / (packedKg + looseKg)) * 100 : null;
   const sizes = [...new Set(rows.map((p) => p.size))].map((size) => ({ size, bags: rows.filter((p) => p.size === size).reduce((s, p) => s + p.bags, 0) }));
@@ -66,8 +66,8 @@ export default async function PackingHistory({ searchParams }: { searchParams: P
     key: p.id,
     searchText: `${p.no} ${p.batchNo} ${p.product} ${p.variety} ${p.size} ${p.docNo ?? ""}`.toLowerCase(),
     facet: { variety: p.variety, size: p.size, posted: p.docId ? "yes" : "no" },
-    sort: { no: p.no, date: dateSort(p.date), kg: p.bags * p.sizeKg },
-    csv: { no: p.no, date: p.date, batch: p.batchNo, product: p.product, size: p.size, bags: p.bags, kg: p.bags * p.sizeKg,
+    sort: { no: p.no, date: dateSort(p.date), kg: p.kg },
+    csv: { no: p.no, date: p.date, batch: p.batchNo, product: p.product, size: p.size, bags: p.bags, kg: p.kg,
            bag: p.bag ?? "", doc: p.docNo ?? "" },
     node: (
       <tr key={p.id}>
@@ -77,7 +77,7 @@ export default async function PackingHistory({ searchParams }: { searchParams: P
         <td>{p.product}</td>
         <td className="nowrap">{p.size}</td>
         <td className="r">{nf(p.bags)}</td>
-        <td className="r">{nf(p.bags * p.sizeKg)}</td>
+        <td className="r">{nf(p.kg)}</td>
         <td>{p.bag ?? t("pk.noEmpty")}</td>
         <td className="nowrap">{p.docId ? <Link href={`/documents/${p.docId}`} className="fa-jlink">{p.docNo}</Link>
           : <span className="ml-sub">{t("rx.recordOnly")} <Hint text={t("rx.recordOnlyHint")} /></span>}</td>

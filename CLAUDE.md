@@ -49,13 +49,18 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   datetime-local inputs go to SQL as `${s}::text::timestamp at time zone
   ${DISPLAY_TZ}`: without `::text` postgres.js reads the string as a Date in
   the server's zone.
-- **Packing (rm0006, rm0007):** bag sizes are units fixed to kg (Bag 48 / 24 /
+- **Packing (rm0006, rm0007, rm0010):** bag sizes are units fixed to kg (Bag 48 / 24 /
   12 / 6 kg; 48 kg is the main rice bag; add a size on the Units page). A
   packing lot `FG-YYYY-NNN` (`packRice`) bags rice from one milled batch of
   the mill's own, never more than it still has loose. With empty bags
   counted (packing items in pieces) it posts `postPacking`: rice and bags
   out at FIFO cost, the rice back in carrying both. Without, nothing posts
-  and the lot is a record only (document_id empty).
+  and the lot is a record only (document_id empty). Each product of a
+  batch is finished by bagging it all or leaving the rest loose (owner,
+  2026-12-24: mills differ in what they bag): less than one bag left goes
+  into one part-filled bag (`part_kg`), or `leaveLoose` records the product
+  as not bagged further, its rest staying in stock by the kg. What is still
+  to pack is `packProgress` in lib/mill-batches.ts, never stored.
 - **Mill floor (owner, 2026-12-23):** `/production` is one board, a card for
   each lot or batch still on its way, by stage, own or customer's; a side panel
   over the cards holds the next job as a short form, then the details

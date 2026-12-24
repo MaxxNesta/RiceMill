@@ -3,7 +3,7 @@
 import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Minus, Plus } from "lucide-react";
-import { Extra, Miss, NumField, PackBlock, PaddyQty, PostStatus, dryerName, fitting, usePost } from "@/components/stage-forms";
+import { Extra, LeaveLoose, Miss, NumField, PackBlock, PaddyQty, PostStatus, dryerName, fitting, partOfBag, usePost } from "@/components/stage-forms";
 import { packRice, planMilling, startDrying, type BatchSource } from "@/lib/actions";
 import type { EmptyBag, PackSize } from "@/lib/mill-batches";
 import type { FloorJob } from "@/lib/mill-floor";
@@ -96,30 +96,33 @@ export function PackForm({ job, sizes, bags: empties, lastBag, onDone }: {
   const bagItemId = bagChoice ?? (size ? lastBag[size.id] : "") ?? "";
   const bag = empties.find((e) => e.id === bagItemId);
   const max = item && size ? Math.floor(item.looseKg / size.kg + 1e-9) : 0;
+  const part = partOfBag(item?.looseKg ?? 0, size, max);
   // null: as many as the loose rice fills and the empty bags allow, until someone types a number.
   const [typed, setTyped] = useState<number | null>(null);
-  const n = Math.min(typed ?? (bag ? Math.min(max, Math.floor(bag.onHand)) : max), max), short = !!bag && n > bag.onHand;
+  const n = part ? 1 : Math.min(typed ?? (bag ? Math.min(max, Math.floor(bag.onHand)) : max), max), short = !!bag && n > bag.onHand;
   const post = usePost(onDone, true);
   if (!item || !size) return <p className="ml-quiet">{t("pk.nothing")}</p>;
   return (
-    <form className="ml-floor-form" onSubmit={(e) => { e.preventDefault(); post.run(() => packRice({ key: post.key, batchId: job.batchId, itemId: item.itemId, sizeId: size.id, bags: n, bagItemId: bagItemId || null }), (no) => t("fb.packed", { no, n, size: size.name })); }}>
+    <form className="ml-floor-form" onSubmit={(e) => { e.preventDefault(); post.run(() => packRice({ key: post.key, batchId: job.batchId, itemId: item.itemId, sizeId: size.id, bags: n, bagItemId: bagItemId || null, partKg: part }),
+      (no) => part ? t("fb.packedPart", { no, kg: part.toLocaleString("en-US"), size: size.name }) : t("fb.packed", { no, n, size: size.name })); }}>
       <div className="ml-fields">
         <Pick rows label={t("pk.rice")} options={job.items.map((i) => ({ v: i.itemId, text: `${i.name}: ${nf(i.looseKg)} ${t("unit.kg")}` }))} value={item.itemId}
           onPick={(v) => { setItemId(v); setSizeId(null); setTyped(null); }} />
         <Pick label={t("pk.size")} options={sizes.map((z) => ({ v: z.id, text: z.name }))} value={size.id} onPick={(v) => { setSizeId(v); setBag(null); setTyped(null); }} />
-        <div className="ml-field wide"><label htmlFor={countId}>{t("floor.howMany")}</label>
+        {!part && <div className="ml-field wide"><label htmlFor={countId}>{t("floor.howMany")}</label>
           <span className="mf-count">
             <button type="button" aria-label={t("floor.less")} disabled={n <= 0} onClick={() => setTyped(n - 1)}><Minus size={22} aria-hidden="true" /></button>
             <input id={countId} type="number" inputMode="numeric" min="0" max={max} step="1" value={n || ""} onFocus={(e) => e.target.select()} onChange={(e) => setTyped(Math.max(0, Math.floor(Number(e.target.value) || 0)))} />
             <button type="button" aria-label={t("floor.moreOne")} disabled={n >= max} onClick={() => setTyped(n + 1)}><Plus size={22} aria-hidden="true" /></button>
           </span>
-          <small>{t("pk.max", { n: max })}</small></div>
+          <small>{t("pk.max", { n: max })}</small></div>}
         <label className="ml-field wide">{t("pk.empty")}<select value={bagItemId} onChange={(e) => setBag(e.target.value)}>
           <option value="">{t("pk.noEmpty")}</option>{empties.map((e) => <option key={e.id} value={e.id}>{t("pk.inStock", { name: e.name, n: nf(e.onHand) })}</option>)}</select></label>
       </div>
-      <PackBlock max={max} n={n} bag={bag} />
-      {n > 0 && !short && <p className="ml-quiet">{t("floor.packNote", { kg: nf(n * size.kg), left: nf(item.looseKg - n * size.kg) })}</p>}
+      <PackBlock n={n} bag={bag} part={part} size={size} />
+      {n > 0 && !short && !part && <p className="ml-quiet">{t("floor.packNote", { kg: nf(n * size.kg), left: nf(item.looseKg - n * size.kg) })}</p>}
       <Submit text={t("pk.submit")} off={n <= 0 || short} post={post} />
+      <LeaveLoose key={item.itemId} batchId={job.batchId} itemId={item.itemId} name={item.name} kg={item.looseKg} onDone={onDone} />
     </form>
   );
 }

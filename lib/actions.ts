@@ -60,7 +60,7 @@ import { serverT } from "./i18n-server";
 import { ruleError, deduct, roundMoney, type PaddyRule } from "./paddy-rules";
 import { feeParts, tollError, tollFee, type Settle, type TollRule } from "./toll-rules";
 import { paddyRule, tollRule, customerPaddy, MILL_CODES, FEE_CODES, BACK_KEYS, type BackKg, type MillProduct } from "./paddy";
-import { freeOf, looseRice, nextBatchNo } from "./mill-batches";
+import { freeOf, looseRice, nextBatchNo, packProgress } from "./mill-batches";
 import { priceProblem, withVoucher } from "./price-guard";
 import { earnPoints } from "./members";
 import { resolveTenders, stampReceipt, type Tender } from "./payment-channels";
@@ -6137,6 +6137,8 @@ const UUID = /^[0-9a-f-]{36}$/i;
  */
 export async function packRice(x: {
   key: string; batchId: string; itemId: string; sizeId: string; bags: number; bagItemId: string | null;
+  /** One part-filled bag: the kg it holds, less than its size (rm0010). */
+  partKg?: number | null;
 }): Promise<MillResult | MillSaved> {
   const user = await requirePermission("inventory.manage");
   const tm = await serverT("mill");
@@ -6145,8 +6147,11 @@ export async function packRice(x: {
     const co = await companyId();
     if (![x.batchId, x.itemId, x.sizeId].every((v) => UUID.test(v)) || (x.bagItemId && !UUID.test(x.bagItemId))) return { error: tm("act.noBatch") };
     if (!Number.isInteger(x.bags) || x.bags < 1 || x.bags > 100_000) return { error: tm("act.noBags") };
+    const part = x.partKg ?? null;
+    if (part !== null && (!(part > 0) || x.bags !== 1)) return { error: tm("act.badPart") };
     const locationId = await millWarehouse(co);
     if (!locationId) return { error: tm("act.noWarehouse") };
+    await assertMyBranch(locationId);
     const today = todayLocal();
     const pack = async (tx: TransactionSql) => {
       const [b] = await tx`
@@ -6163,7 +6168,8 @@ export async function packRice(x: {
            where i.id = ${x.bagItemId} and i.company_id = ${co} and i.is_stocked`;
         if (!bag) throw new Error(tm("act.noSize"));
       }
-      const kg = x.bags * size.kg;
+      if (part !== null && part >= size.kg - 1e-9) throw new Error(tm("act.badPart"));
+      const kg = part ?? x.bags * size.kg;
       const loose = (await looseRice(tx, co, false, x.batchId))[0]?.items.find((i) => i.itemId === x.itemId)?.looseKg ?? 0;
       if (kg > loose + 1e-6) throw new Error(tm("act.overLoose", { kg: loose }));
       const lotNo = await nextBatchNo(tx, co, "FG", today);
@@ -6172,8 +6178,8 @@ export async function packRice(x: {
         itemId: x.itemId, kg, bagItemId: x.bagItemId, bags: x.bags,
       }, tx) : null;
       await tx`
-        insert into packing_lot (company_id, lot_no, milling_batch_id, item_id, bag_uom_id, bags, bag_item_id, packed_on, document_id, client_key, created_by_id)
-        values (${co}, ${lotNo}, ${x.batchId}, ${x.itemId}, ${x.sizeId}, ${x.bags}, ${x.bagItemId}, ${today}::date, ${doc?.id ?? null}, ${x.key || null}, ${user.id})`;
+        insert into packing_lot (company_id, lot_no, milling_batch_id, item_id, bag_uom_id, bags, part_kg, bag_item_id, packed_on, document_id, client_key, created_by_id)
+        values (${co}, ${lotNo}, ${x.batchId}, ${x.itemId}, ${x.sizeId}, ${x.bags}, ${part}, ${x.bagItemId}, ${today}::date, ${doc?.id ?? null}, ${x.key || null}, ${user.id})`;
       return { id: doc?.id ?? "", docNo: lotNo };
     };
     if (x.bagItemId) r = await postOnce(co, x.key?.slice(0, 100) || null, pack);
@@ -6193,6 +6199,32 @@ export async function packRice(x: {
   revalidatePath("/production", "layout");
   revalidatePath("/items/stock");
   return { ok: true, docId: r.id, docNo: r.docNo };
+}
+
+/**
+ * One product of a milled batch is not bagged any further: what it still has
+ * loose stays in stock by the kg, to sell loose, and the product counts as
+ * packed. A record only (rm0010); nothing posts.
+ */
+export async function leaveLoose(x: { batchId: string; itemId: string }): Promise<MillResult | MillSaved> {
+  const user = await requirePermission("inventory.manage");
+  const tm = await serverT("mill");
+  try {
+    const co = await companyId();
+    if (![x.batchId, x.itemId].every((v) => UUID.test(v))) return { error: tm("act.noBatch") };
+    const locationId = await millWarehouse(co);
+    if (!locationId) return { error: tm("act.noWarehouse") };
+    await assertMyBranch(locationId);
+    const line = (await packProgress(sql, co, false, x.batchId)).get(x.batchId)?.lines.find((l) => l.itemId === x.itemId);
+    if (!line || line.looseKg <= 0.005) return { error: tm("act.noBatch") };
+    await sql`
+      insert into packing_left_loose (company_id, milling_batch_id, item_id, created_by_id)
+      values (${co}, ${x.batchId}, ${x.itemId}, ${user.id}) on conflict do nothing`;
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  revalidatePath("/production", "layout");
+  return { ok: true, no: "" };
 }
 
 /** A drying batch entered by mistake, or a milling batch that will not run: cancelled, its paddy free again. */

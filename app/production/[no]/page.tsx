@@ -4,7 +4,7 @@ import { ArrowLeft, Plus, Check, AlertTriangle } from "lucide-react";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth";
 import { sql, DISPLAY_TZ } from "@/lib/db";
-import { batchOutput, looseRice, millingHistory, packingHistory, RECOVERY_TARGET, BAG_KG } from "@/lib/mill-batches";
+import { batchOutput, millingHistory, packProgress, packText, packingHistory, toPack, RECOVERY_TARGET, BAG_KG, type PackLine } from "@/lib/mill-batches";
 import { MillPage, YieldStrip, Gauge, Hint, PARTS, partOf, type Part } from "@/components/production-bits";
 import { CancelBatchButton } from "@/components/stage-forms";
 import { BatchSteps, type BatchStep } from "@/components/batch-steps";
@@ -22,7 +22,7 @@ export default async function BatchPage({ params }: { params: Promise<{ no: stri
   // Everything after the batch itself at once: its output, packing, loose rice and road (lot, dryer load).
   const [t, out, packs, looseLots, [src]] = await Promise.all([
     getTranslations("mill"), batchOutput(user.companyId, my, b), packingHistory(user.companyId, my, b.id),
-    b.own && b.riceKg != null ? looseRice(sql, user.companyId, my, b.id) : Promise.resolve([]),
+    b.own && b.riceKg != null ? packProgress(sql, user.companyId, my, b.id) : Promise.resolve(new Map<string, { lines: PackLine[] }>()),
     sql`
     select l.lot_no, to_char(l.received_on, 'YYYY-MM-DD') as received, p.name as customer,
            d.batch_no as dry_no, d.dryer, d.kg::float as dry_in, d.dry_kg::float as dry_out,
@@ -34,10 +34,12 @@ export default async function BatchPage({ params }: { params: Promise<{ no: stri
      where m.id = ${b.id}`,
   ]);
   const paddy = b.dryKg ?? b.kg;
-  const loose = looseLots.flatMap((x) => x.items).reduce((s, i) => s + i.looseKg, 0);
+  const lines = looseLots.get(b.id)?.lines ?? [];
+  // Still to bag: loose and not left loose. Rice left loose finishes packing as bagging it all does.
+  const loose = lines.filter(toPack).reduce((s, l) => s + l.looseKg, 0);
   const source = b.own ? `${b.variety}, ${t("ownPaddy")}` : `${b.label}, ${b.variety}`;
   const made = out.reduce((s, l) => s + l.kg, 0);
-  const milled = b.status === "milled", packedKg = packs.reduce((s, p) => s + p.bags * p.sizeKg, 0);
+  const milled = b.status === "milled", packedKg = packs.reduce((s, p) => s + p.kg, 0);
   const steps: BatchStep[] = [
     { key: "weigh", state: "done", station: "weigh",
       lot: src?.lot_no ? { kind: "cus", label: src.customer, no: src.lot_no } : null,
@@ -60,8 +62,8 @@ export default async function BatchPage({ params }: { params: Promise<{ no: stri
       links: b.docId ? [{ label: b.docNo ?? "", href: `/documents/${b.docId}` }]
         : b.status === "planned" ? [{ label: t("next.record"), href: `/production/output?batch=${encodeURIComponent(b.no)}` }] : [] },
     ...(b.own ? [{ key: "packing", state: !milled ? "next" : loose > 0 ? "now" : "done", station: "pack", lot: null,
-      fact: milled ? t("stepx.packed", { packed: nf(packedKg), loose: nf(loose) }) : null,
-      events: [...packs].reverse().map((p) => ({ at: p.date, text: `${p.no}: ${t("batch.event.packed", { v: nf(p.bags) })}, ${p.size}` })),
+      fact: milled ? (lines.length ? packText(t as unknown as (k: string, v: Record<string, string>) => string, lines) : t("stepx.packed", { packed: nf(packedKg), loose: nf(loose) })) : null,
+      events: [...packs].reverse().map((p) => ({ at: p.date, text: p.part ? `${p.no}: ${nf(p.kg)} ${t("unit.kg")}, ${p.size}` : `${p.no}: ${t("batch.event.packed", { v: nf(p.bags) })}, ${p.size}` })),
       links: [{ label: t("next.packIt"), href: `/production/packing?batch=${encodeURIComponent(b.no)}` }, { label: t("rec.packing"), href: "/production/packing/history" }] } as BatchStep] : []),
     { key: "dispatch", station: "dispatch", lot: null, events: [],
       state: !milled ? "next" : b.own ? (loose > 0 ? "next" : "now") : "now",
@@ -167,7 +169,7 @@ export default async function BatchPage({ params }: { params: Promise<{ no: stri
                 <tbody>
                   {packs.map((p) => (
                     <tr key={p.id}><td><Link href={`/production/packing/history?q=${p.no}`} className="fa-jlink">{p.no}</Link></td><td>{p.date}</td><td>{p.product}</td><td>{p.size}</td>
-                      <td className="r">{nf(p.bags)}</td><td className="r">{nf(p.bags * p.sizeKg)}</td>
+                      <td className="r">{nf(p.bags)}</td><td className="r">{nf(p.kg)}</td>
                       <td>{p.docId ? <Link href={`/documents/${p.docId}`} className="fa-jlink">{p.docNo}</Link> : <span className="ml-sub">{t("rx.recordOnly")} <Hint text={t("rx.recordOnlyHint")} /></span>}</td></tr>
                   ))}
                 </tbody>

@@ -1,7 +1,7 @@
 import { getTranslations } from "next-intl/server";
 import { sql } from "./db";
 import {
-  batchFees, batchOutputs, dryingHistory, freeSources, localNow, looseRice, millingHistory, packingHistory,
+  batchFees, batchOutputs, dryingHistory, freeSources, localNow, millingHistory, packProgress, packText, packingHistory, toPack,
   type BatchFees, type DryingRecord, type MillingRecord, type OutputLine, type Packable,
 } from "./mill-batches";
 import { customerPaddy, millMasters, tollRule, type CustomerPaddy } from "./paddy";
@@ -57,7 +57,7 @@ const byProduct = (l: OutputLine) => !l.product?.startsWith("head");
  */
 export async function millFloor(co: string, my: boolean, seeCost: boolean, takesFees: boolean, seeFees: boolean): Promise<FloorCard[]> {
   const [t, free, loads, batches, loose, packs, customers, fees, rule, masters] = await Promise.all([
-    getTranslations("mill"), freeSources(sql, co, my), dryingHistory(co, my), millingHistory(co, my), looseRice(sql, co, my),
+    getTranslations("mill"), freeSources(sql, co, my), dryingHistory(co, my), millingHistory(co, my), packProgress(sql, co, my),
     packingHistory(co, my), customerPaddy(co, my), batchFees(co), tollRule(co), millMasters(co, my),
   ]);
   const now = localNow().replace("T", " ");
@@ -70,7 +70,12 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
   };
   const lots = new Map(customers.flatMap((c) => c.lots.map((l) => [l.no, l] as const)));
   const loadOf = new Map(loads.map((d) => [d.no, d]));
-  const looseOf = new Map(loose.map((b) => [b.batchId, b]));
+  // What each milled batch still has to bag; a batch every product of which is bagged or left loose is not here.
+  const looseOf = new Map<string, Packable>();
+  for (const [batchId, p] of loose) {
+    const items = p.lines.filter(toPack).map(({ itemId, name, looseKg }) => ({ itemId, name, looseKg }));
+    if (items.length) looseOf.set(batchId, { batchId, batchNo: p.batchNo, items });
+  }
   const owed = new Map(customers.map((c) => [c.id, c]));
   const costOf = new Map(masters.varieties.map((v) => [v.name, v.costPerKg]));
   const backBag = Object.fromEntries(BACK_KEYS.map((k) => [k, masters.products[k]?.bagKg ?? 0])) as Record<BackKey, number>;
@@ -98,7 +103,6 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
   const told = (x: Road): Record<string, { fact: string; at: string }> => {
     const lot = x.lotNo ? lots.get(x.lotNo) : undefined, d = x.load, b = x.b;
     const packed = b ? packs.filter((p) => p.batchNo === b.no) : [];
-    const left = b ? looseOf.get(b.id)?.items.reduce((s, i) => s + i.looseKg, 0) ?? 0 : 0;
     const paddy = b ? b.dryKg ?? b.kg : 0;
     const cust = b?.closedAt && b.customerId ? owed.get(b.customerId) : undefined;
     return {
@@ -111,7 +115,7 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
       milling: !b ? { fact: t(d?.dryKg ? "floor.nextStep" : "step.notYet"), at: "" }
         : b.riceKg != null && b.closedAt ? { fact: t("stepx.milled", { rice: nf(b.riceKg), pct: ((b.riceKg / paddy) * 100).toFixed(1) }), at: when(b.closedAt) }
         : { fact: `${t(b.startsAt <= now ? "floor.onLine" : "floor.plannedOn", { line: t("lineName", { n: b.line }) })}${b.operator ? ` ${b.operator}.` : ""}`, at: when(b.startsAt) },
-      packing: b?.closedAt ? { fact: t("stepx.packed", { packed: nf(b.packedKg), loose: nf(left) }), at: when(packed[0]?.date) } : { fact: t("step.notYet"), at: "" },
+      packing: b?.closedAt ? { fact: packText(t as unknown as (k: string, v: Record<string, string>) => string, loose.get(b.id)?.lines ?? []), at: when(packed[0]?.date) } : { fact: t("step.notYet"), at: "" },
       dispatch: { fact: t("step.notYet"), at: "" },
       handBack: { fact: !cust ? t("step.notYet") : cust.riceDueKg > 0 ? t("floor.owed", { kg: nf(cust.riceDueKg), name: x.who }) : t("floor.allBack", { name: x.who }), at: "" },
       fee: { fact: !cust ? t("floor.billLater") : cust.feeDue > 0 ? t("floor.feeOwed", { v: nf(cust.feeDue) }) : t("floor.feePaid"), at: "" },
@@ -132,7 +136,7 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
     ...steps.filter((s) => s.at && s.key !== "packing" && s.state !== "next")
       .map((s) => ({ at: s.at, name: t(s.key === "handBack" ? "floor.handBack" : `track.${s.key}`), text: s.fact })),
     ...[...packs].reverse().filter((p) => x.b && p.batchNo === x.b.no)
-      .map((p) => ({ at: when(p.date), name: t("track.packing"), text: `${p.no}: ${t("batch.event.packed", { v: nf(p.bags) })}, ${p.size}` })),
+      .map((p) => ({ at: when(p.date), name: t("track.packing"), text: p.part ? `${p.no}: ${nf(p.kg)} ${t("unit.kg")}, ${p.size}` : `${p.no}: ${t("batch.event.packed", { v: nf(p.bags) })}, ${p.size}` })),
   ].reverse();
 
   const facts = (x: Road, out: OutputLine[] = []): FloorRow[] => {

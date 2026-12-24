@@ -7261,7 +7261,8 @@
       "failed": "Not saved: the server could not be reached. Check the connection and try again.",
       "noFeeService": "The Drying fee and Workers' fee services are missing: products SV-DRY and SV-LABOUR.",
       "savedTitle": "Saved",
-      "refused": "Not saved. {why}"
+      "refused": "Not saved. {why}",
+      "badPart": "A part-filled bag is one bag holding less than its size."
     },
     "step": {
       "station": "{station} on the factory",
@@ -7635,8 +7636,10 @@
       "left": "Still loose",
       "posts": "A stock adjustment: the loose rice and the empty bags leave at their cost, and the rice comes back in carrying both.",
       "postsNone": "Nothing posts: without empty bags counted the rice keeps its cost. The lot is a record only.",
-      "tooLittle": "There is not enough loose rice to fill one bag of this size. Choose a smaller bag.",
-      "buyBags": "Buy empty bags"
+      "buyBags": "Buy empty bags",
+      "partNote": "Less than one {size} is left, so it goes into one bag holding {kg} kg.",
+      "leaveLoose": "Leave the {kg} kg of {name} loose",
+      "leaveHint": "Not bagged: it stays in stock by the kg, to sell loose, and this product counts as packed."
     },
     "fx": {
       "weighed": "Weighed in",
@@ -7689,7 +7692,10 @@
       "packed": "{packed} kg packed, {loose} kg still loose.",
       "toSell": "Its packed rice waits in the rice store and leaves on sales deliveries.",
       "toHandBack": "The rice goes back to {name}; hand it back from Customer paddy.",
-      "deliveries": "Sales deliveries"
+      "deliveries": "Sales deliveries",
+      "itemPacked": "{name}: {packed} kg packed",
+      "itemToPack": "{name}: {packed} kg packed, {loose} kg to pack",
+      "itemLoose": "{name}: {packed} kg packed, {loose} kg left loose"
     },
     "sum": {
       "expect": "Expected after drying",
@@ -7897,7 +7903,9 @@
       "notDrier": "It went in at {m}%. The moisture now should be lower. Check it.",
       "oddWeight": "The moisture says about {kg} kg. Weigh it again to be sure.",
       "oddYield": "Rice is {pct}% of the paddy, which is too high. Count again.",
-      "tareOver": "The empty truck cannot weigh as much as the full one. Check both."
+      "tareOver": "The empty truck cannot weigh as much as the full one. Check both.",
+      "leftLoose": "{name}: {kg} kg left loose.",
+      "packedPart": "{no}: {kg} kg packed in one {size}."
     }
   }
 }

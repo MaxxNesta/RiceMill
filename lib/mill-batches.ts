@@ -164,6 +164,21 @@ export const lastDays = (n: number) => {
 export type PackSize = { id: string; name: string; kg: number };
 export type EmptyBag = { id: string; name: string; onHand: number };
 export type Packable = { batchId: string; batchNo: string; items: { itemId: string; name: string; looseKg: number }[] };
+/** One product of a milled batch: what it made, what is in bags, what is not, and whether the rest was left loose. */
+export type PackLine = { itemId: string; name: string; outKg: number; packedKg: number; looseKg: number; leftLoose: boolean };
+
+/** A product still waits for bags: some is loose and it was not left loose. */
+export const toPack = (l: PackLine) => l.looseKg > 0.005 && !l.leftLoose;
+
+/** The packing step in words, one product a line: packed, still to pack, or the rest left loose. */
+export function packText(say: (key: string, v: Record<string, string>) => string, lines: PackLine[]) {
+  const kg = (v: number) => Math.round(v).toLocaleString("en-US");
+  return lines.map((l) => say(l.looseKg <= 0.005 ? "stepx.itemPacked" : l.leftLoose ? "stepx.itemLoose" : "stepx.itemToPack",
+    { name: l.name, packed: kg(l.packedKg), loose: kg(l.looseKg) })).join("\n");
+}
+
+/** What one packing lot holds: a part-filled bag its own kg, otherwise bags x the size. */
+const LOT_KG = sql`coalesce(pl.part_kg, pl.bags * u.ref_qty)`;
 
 /** The bags rice goes out in: whole-number units fixed to kilograms, biggest first. */
 export async function packSizes(co: string, my: boolean): Promise<PackSize[]> {
@@ -183,12 +198,27 @@ export async function emptyBags(co: string, my: boolean): Promise<EmptyBag[]> {
   return rows.map((r) => ({ id: r.id, name: my && r.name_my ? r.name_my : r.name, onHand: r.on_hand }));
 }
 
-/** Rice and broken rice a milled batch made, less what is packed: per batch, per product. */
+/** What each milled batch still has to bag, per product: loose and not left loose (see packProgress). */
 export async function looseRice(q: Q, co: string, my: boolean, batchId?: string): Promise<Packable[]> {
+  const out: Packable[] = [];
+  for (const [id, b] of await packProgress(q, co, my, batchId)) {
+    const items = b.lines.filter(toPack).map(({ itemId, name, looseKg }) => ({ itemId, name, looseKg }));
+    if (items.length) out.push({ batchId: id, batchNo: b.batchNo, items });
+  }
+  return out;
+}
+
+/**
+ * Every product of each of the mill's own milled batches, in milling order:
+ * the output less what is packed. A product is finished when nothing is
+ * loose or the rest was left loose (rm0010); a batch, when all of them are.
+ */
+export async function packProgress(q: Q, co: string, my: boolean, batchId?: string): Promise<Map<string, { batchNo: string; lines: PackLine[] }>> {
   const rows = await q`
-    select b.id as batch_id, b.batch_no, l.item_id, i.name, i.name_my,
-           (sum(l.base_qty) - coalesce((select sum(pl.bags * u.ref_qty) from packing_lot pl join uom u on u.id = pl.bag_uom_id
-                                         where pl.milling_batch_id = b.id and pl.item_id = l.item_id), 0))::float as loose
+    select b.id as batch_id, b.batch_no, l.item_id, i.name, i.name_my, sum(l.base_qty)::float as out_kg,
+           coalesce((select sum(${LOT_KG}) from packing_lot pl join uom u on u.id = pl.bag_uom_id
+                      where pl.milling_batch_id = b.id and pl.item_id = l.item_id), 0)::float as packed,
+           exists (select 1 from packing_left_loose x where x.milling_batch_id = b.id and x.item_id = l.item_id) as left_loose
       from milling_batch b
       join document_line l on l.document_id = b.document_id and l.base_qty > 0
       join item i on i.id = l.item_id join item_group g on g.id = i.item_group_id and g.code in ('RC', 'BP')
@@ -196,16 +226,18 @@ export async function looseRice(q: Q, co: string, my: boolean, batchId?: string)
      where b.company_id = ${co} and b.item_id is not null and b.closed_at is not null
        ${batchId ? sql`and b.id = ${batchId}` : sql``}
      group by b.id, b.batch_no, b.closed_at, l.item_id, i.name, i.name_my, i.code, g.code
-    having sum(l.base_qty) - coalesce((select sum(pl.bags * u.ref_qty) from packing_lot pl join uom u on u.id = pl.bag_uom_id
-                                        where pl.milling_batch_id = b.id and pl.item_id = l.item_id), 0) > 0.005
      order by b.closed_at, b.batch_no, g.code = 'RC' desc, i.code`;
-  const out = new Map<string, Packable>();
+  const r2 = (v: number) => Math.round(v * 100) / 100;
+  const out = new Map<string, { batchNo: string; lines: PackLine[] }>();
   for (const r of rows) {
-    const b: Packable = out.get(r.batch_id) ?? { batchId: r.batch_id, batchNo: r.batch_no, items: [] };
-    b.items.push({ itemId: r.item_id, name: my && r.name_my ? r.name_my : r.name, looseKg: Math.round(r.loose * 100) / 100 });
+    const b = out.get(r.batch_id) ?? { batchNo: r.batch_no as string, lines: [] as PackLine[] };
+    b.lines.push({
+      itemId: r.item_id, name: my && r.name_my ? r.name_my : r.name, outKg: r2(r.out_kg), packedKg: r2(r.packed),
+      looseKg: r2(Math.max(0, r.out_kg - r.packed)), leftLoose: r.left_loose,
+    });
     out.set(r.batch_id, b);
   }
-  return [...out.values()];
+  return out;
 }
 
 /** The empty bag last used for each size, to offer it again. */
@@ -293,7 +325,7 @@ export async function millingHistory(co: string, my: boolean, no?: string): Prom
                       join item_group g on g.id = i.item_group_id and g.code = 'RC'
                      where l.document_id = b.document_id and l.base_qty > 0 and b.item_id is not null),
                     (select sum(m.head_a + m.head_b) from customer_paddy_milling m where m.milling_batch_id = b.id))::float as rice_kg,
-           (select coalesce(sum(pl.bags * u.ref_qty), 0) from packing_lot pl join uom u on u.id = pl.bag_uom_id
+           (select coalesce(sum(${LOT_KG}), 0) from packing_lot pl join uom u on u.id = pl.bag_uom_id
              where pl.milling_batch_id = b.id)::float as packed_kg,
            ${SOURCE_COLS}
       from milling_batch b ${SOURCE(co)}
@@ -310,6 +342,8 @@ export async function millingHistory(co: string, my: boolean, no?: string): Prom
 
 export type PackingRecord = {
   id: string; no: string; date: string; batchNo: string; product: string; variety: string; size: string; sizeKg: number; bags: number;
+  /** What the lot holds: bags x the size, or a part-filled bag's own kg. */
+  kg: number; part: boolean;
   bag: string | null; docId: string | null; docNo: string | null;
 };
 
@@ -317,7 +351,7 @@ export type PackingRecord = {
 export async function packingHistory(co: string, my: boolean, batchId?: string): Promise<PackingRecord[]> {
   const rows = await sql`
     select pl.id, pl.lot_no, to_char(pl.packed_on, 'YYYY-MM-DD') as date, b.batch_no, i.name, i.name_my, v.name as paddy, v.name_my as paddy_my,
-           u.name as size, u.name_my as size_my, u.ref_qty::float as size_kg, pl.bags, e.name as bag, e.name_my as bag_my,
+           u.name as size, u.name_my as size_my, u.ref_qty::float as size_kg, pl.bags, ${LOT_KG}::float as kg, pl.part_kg is not null as part, e.name as bag, e.name_my as bag_my,
            pl.document_id, d.doc_no
       from packing_lot pl join milling_batch b on b.id = pl.milling_batch_id join item i on i.id = pl.item_id
       left join item v on v.id = b.item_id
@@ -326,7 +360,7 @@ export async function packingHistory(co: string, my: boolean, batchId?: string):
      order by pl.created_at desc`;
   return rows.map((r) => ({
     id: r.id, no: r.lot_no, date: r.date, batchNo: r.batch_no, product: my && r.name_my ? r.name_my : r.name, variety: r.paddy ? variety(my, { name: r.paddy, name_my: r.paddy_my }) : "",
-    size: my && r.size_my ? r.size_my : r.size, sizeKg: r.size_kg, bags: r.bags,
+    size: my && r.size_my ? r.size_my : r.size, sizeKg: r.size_kg, bags: r.bags, kg: r.kg, part: r.part,
     bag: r.bag ? (my && r.bag_my ? r.bag_my : r.bag) : null, docId: r.document_id, docNo: r.doc_no,
   }));
 }
