@@ -1598,3 +1598,6 @@ body:has(.fx)::before {
 @media (max-width: 760px) { .ml .mf-find { flex: 1 1 100%; } }
 /* An input does not take the page's typeface by itself; Arial sets Burmese letter by letter. */
 .ml input { font-family: inherit; }
+/* Each stage's box in its light colour (owner, 2026-12-24); the picked one stays dark. */
+.ml .mf-lanes button[class]:not([aria-pressed="true"]) { background: var(--lt); border-color: var(--lt); --muted: var(--ink); }
+.ml .mf-lanes button[class]:not([aria-pressed="true"]):hover { border-color: var(--lc); }

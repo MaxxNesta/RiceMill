@@ -15,7 +15,8 @@ merged, keep only "For the people who use it".
   yet, skipped). No big numbered circles.
 - One colour a stage: intake blue, drying yellow, milling green, packing
   purple, dispatch pink. A pulse only where a dryer or a line is running.
-  Finished steps of the bar keep their stage's colour (2026-12-24). Main buttons
+  Finished steps of the bar keep their stage's colour, and the
+  stage boxes at the top have it as a light background (2026-12-24). Main buttons
   stay black and cards white, so colour always means the stage.
 - The panel has one big next-step button, then Paddy, Money, History and the
   records on one page, no tabs. The aim is the simplicity of a small mill app.

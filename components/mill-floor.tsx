@@ -134,7 +134,7 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
       </div>
       <div className="mf-lanes" role="group" aria-label={t("floor.lanes")}>
         {lanes.map(({ k, n, kg, live }) => (
-          <button key={k} type="button" aria-pressed={lane === k} onClick={() => setLane(k)}>
+          <button key={k} type="button" className={k === "all" ? undefined : `l-${k}`} aria-pressed={lane === k} onClick={() => setLane(k)}>
             <span className="mf-lane-n">{k !== "all" && <Pic lane={k} live={live} />}<b key={n}>{n}</b></span>
             <span>{k === "all" ? t("floor.all") : k === "dispatch" ? t("floor.handBack") : t(`column.${k}`)}</span>
             <small>{k === "all" ? t("floor.onFloor") : `${nf(kg)} ${t("unit.kg")}`}</small>
