@@ -19,6 +19,9 @@ merged, keep only "For the people who use it".
   records on one page, no tabs. The aim is the simplicity of a small mill app.
 - Drying fee, milling fee and workers' fee are separate. They apply to
   customers' paddy and to the mill's own.
+- Customers' paddy ends with the rice given back (ပြန်ပေး) and the fee
+  collected (2026-12-24). The mill's own paddy never does: it is packed and
+  dispatched.
 
 ## What is built
 
@@ -29,6 +32,12 @@ merged, keep only "For the people who use it".
 - Loading and unloading a dryer, sending to the mill, packing and handing rice
   back open in the panel. Receive paddy and Record output stay full pages;
   saving an output opened from a card returns to that card (`?open=<number>`).
+- A customer's card has five steps: weigh, dry, mill, hand back, fee. It stays
+  on the floor until the rice is back and the fee is paid (stage `toCollect`),
+  one card a customer. The fee may be paid before the rice goes back. "Collect
+  the fee" opens `/receivables/receive` for that customer, which settles the
+  invoice; `/finance/cash-receipt` does not. People without `sales.post` do not
+  see the fee card.
 - Every purchase can be paid at once: the purchase invoice form and Receive
   paddy both take cash or another payment method, in full or in part.
 - `rm0009`: a workers' fee in the fee rule (per basket, 0 to begin with), the
@@ -80,7 +89,7 @@ Wikimedia Codex on type (Burmese needs a taller line).
 
 Intake paid in cash; load, unload, plan, mill without drying; output for own
 paddy and for a customer in cash, in kind and part kind; packing without empty
-bags; part and full hand-back; cancel; rice bags bought and paid in full in
+bags; part and full hand-back, then the fee received and the card gone; cancel; rice bags bought and paid in full in
 cash. The customer invoice has a line for each fee. `node scripts/check.mjs`
 holds all invariants. Type check, lint and `npm run i18n:check` pass.
 

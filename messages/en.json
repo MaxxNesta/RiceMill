@@ -7794,7 +7794,8 @@
       "unit": {
         "paddy": "kg paddy",
         "loose": "kg still loose",
-        "owed": "kg to hand back"
+        "owed": "kg to hand back",
+        "fee": "MMK to collect"
       },
       "st": {
         "waiting": "In store",
@@ -7803,7 +7804,8 @@
         "toMill": "Waiting to mill",
         "inMill": "Milling",
         "toPack": "To pack",
-        "toHandBack": "To hand back"
+        "toHandBack": "To hand back",
+        "toCollect": "Fee to collect"
       },
       "job": {
         "waiting": "Load a dryer",
@@ -7812,7 +7814,8 @@
         "toMill": "Record what came out",
         "inMill": "Record what came out",
         "toPack": "Pack the rice",
-        "toHandBack": "Hand back the rice"
+        "toHandBack": "Hand back the rice",
+        "toCollect": "Collect the fee"
       },
       "word": {
         "done": "Done",
@@ -7822,6 +7825,10 @@
         "next": "Not yet"
       },
       "handBack": "Hand back",
+      "fee": "Fee",
+      "allBack": "All the rice is back with {name}.",
+      "feeOwed": "Fee still to collect: {v} MMK.",
+      "feePaid": "The fee is paid.",
       "direct": "Mill without drying",
       "cancelLoad": "Cancel this load",
       "paddy": "Paddy",

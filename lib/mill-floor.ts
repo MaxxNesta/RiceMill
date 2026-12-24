@@ -16,7 +16,7 @@ import { BACK_KEYS, type BackKey, type TollRule } from "./toll-rules";
 
 export const LANES = ["intake", "drying", "milling", "packing", "dispatch"] as const;
 export type Lane = (typeof LANES)[number];
-export type FloorStage = "waiting" | "inDryer" | "toPlan" | "toMill" | "inMill" | "toPack" | "toHandBack";
+export type FloorStage = "waiting" | "inDryer" | "toPlan" | "toMill" | "inMill" | "toPack" | "toHandBack" | "toCollect";
 export type StepState = "done" | "skip" | "now" | "next";
 export type FloorStep = { key: string; lane: Lane; state: StepState; fact: string; at: string };
 /** The next job. A form opens in the panel; a page opens by its address. */
@@ -34,7 +34,10 @@ export type FloorCard = {
   nos: string[];
   no: string; own: boolean; who: string; variety: string;
   stage: FloorStage; lane: Lane; running: boolean;
-  kg: number; tins: number | null; unit: "paddy" | "loose" | "owed";
+  /** Kilograms, except on a card whose rice is all given back: there it is the MMK still to collect. */
+  kg: number; tins: number | null; unit: "paddy" | "loose" | "owed" | "fee";
+  /** What the customer still owes on all their fee invoices, while their rice goes back. */
+  due: { mmk: number; href: string | null } | null;
   at: number; steps: FloorStep[]; job: FloorJob;
   cancel: { kind: "drying" | "milling"; id: string } | null;
   facts: FloorRow[]; money: FloorRow[]; moneyNote: string | null;
@@ -43,14 +46,15 @@ export type FloorCard = {
 };
 
 const LANE: Record<FloorStage, Lane> = {
-  waiting: "intake", inDryer: "drying", toPlan: "drying", toMill: "milling", inMill: "milling", toPack: "packing", toHandBack: "dispatch",
+  waiting: "intake", inDryer: "drying", toPlan: "drying", toMill: "milling", inMill: "milling", toPack: "packing", toHandBack: "dispatch", toCollect: "dispatch",
 };
-const STEP_LANE: Record<string, Lane> = { weigh: "intake", drying: "drying", milling: "milling", packing: "packing", dispatch: "dispatch", handBack: "dispatch" };
+const STEP_LANE: Record<string, Lane> = { weigh: "intake", drying: "drying", milling: "milling", packing: "packing", dispatch: "dispatch", handBack: "dispatch", fee: "dispatch" };
 const nf = (v: number) => Math.round(v).toLocaleString("en-US");
 const ORDER = ["head", "broken", "bran", "husk"];
 const byProduct = (l: OutputLine) => !l.product?.startsWith("head");
 
-export async function millFloor(co: string, my: boolean, seeCost: boolean): Promise<FloorCard[]> {
+/** `takesFees`: this person may receive money. For anyone else a card is finished once the rice is given back. */
+export async function millFloor(co: string, my: boolean, seeCost: boolean, takesFees: boolean): Promise<FloorCard[]> {
   const [t, free, loads, batches, loose, packs, customers, fees, rule, masters] = await Promise.all([
     getTranslations("mill"), freeSources(sql, co, my), dryingHistory(co, my), millingHistory(co, my), looseRice(sql, co, my),
     packingHistory(co, my), customerPaddy(co, my), batchFees(co), tollRule(co), millMasters(co, my),
@@ -77,10 +81,14 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
     // Nobody records the moment a run starts, so it counts as running from its planned start.
     if (b.status === "planned") return [{ b, stage: b.startsAt <= now ? "inMill" : "toMill" }];
     if (b.own) return looseOf.has(b.id) ? [{ b, stage: "toPack" }] : [];
-    // Hand-backs are recorded per customer, not per batch: one card a customer, on their latest batch, until nothing is owed.
-    if (!b.customerId || handing.has(b.customerId) || (owed.get(b.customerId)?.riceDueKg ?? 0) <= 0) return [];
-    handing.add(b.customerId);
-    return [{ b, stage: "toHandBack" }];
+    // Hand-backs are recorded per customer, not per batch: one card a customer, on their latest batch,
+    // until the rice is given back and then until the fee is collected.
+    const cust = b.customerId ? owed.get(b.customerId) : undefined;
+    if (!cust || handing.has(cust.id)) return [];
+    const stage = cust.riceDueKg > 0 ? "toHandBack" : cust.feeDue > 0 && takesFees ? "toCollect" : null;
+    if (!stage) return [];
+    handing.add(cust.id);
+    return [{ b, stage }];
   });
   const outputs = await batchOutputs(co, my, open.filter((x) => x.b.status === "milled").map((x) => x.b));
 
@@ -91,6 +99,7 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
     const packed = b ? packs.filter((p) => p.batchNo === b.no) : [];
     const left = b ? looseOf.get(b.id)?.items.reduce((s, i) => s + i.looseKg, 0) ?? 0 : 0;
     const paddy = b ? b.dryKg ?? b.kg : 0;
+    const cust = b?.closedAt && b.customerId ? owed.get(b.customerId) : undefined;
     return {
       weigh: x.own ? { fact: t("floor.fromStore", { kg: nf(x.kg) }), at: "" }
         : { fact: lot ? t("floor.brought", { tins: nf(lot.tins), kg: nf(lot.kg) }) : kg(x.kg), at: when(lot?.receivedOn) },
@@ -103,14 +112,18 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
         : { fact: `${t(b.startsAt <= now ? "floor.onLine" : "floor.plannedOn", { line: t("lineName", { n: b.line }) })}${b.operator ? ` ${b.operator}.` : ""}`, at: when(b.startsAt) },
       packing: b?.closedAt ? { fact: t("stepx.packed", { packed: nf(b.packedKg), loose: nf(left) }), at: when(packed[0]?.date) } : { fact: t("step.notYet"), at: "" },
       dispatch: { fact: t("step.notYet"), at: "" },
-      handBack: b?.closedAt ? { fact: t("floor.owed", { kg: nf(owed.get(b.customerId ?? "")?.riceDueKg ?? 0), name: x.who }), at: "" } : { fact: t("step.notYet"), at: "" },
+      handBack: { fact: !cust ? t("step.notYet") : cust.riceDueKg > 0 ? t("floor.owed", { kg: nf(cust.riceDueKg), name: x.who }) : t("floor.allBack", { name: x.who }), at: "" },
+      fee: { fact: !cust ? t("floor.billLater") : cust.feeDue > 0 ? t("floor.feeOwed", { v: nf(cust.feeDue) }) : t("floor.feePaid"), at: "" },
     };
   };
   const road = (x: Road, at: number, skipDry = false): FloorStep[] => {
     const say = told(x);
-    return (x.own ? ["weigh", "drying", "milling", "packing", "dispatch"] : ["weigh", "drying", "milling", "handBack"]).map((key, i) => ({
+    // A customer may pay before the rice goes back.
+    const paid = !!x.b?.closedAt && (owed.get(x.b.customerId ?? "")?.feeDue ?? 0) <= 0;
+    // The mill's own rice is packed and sold; a customer's goes back to them, and they pay the fee.
+    return (x.own ? ["weigh", "drying", "milling", "packing", "dispatch"] : ["weigh", "drying", "milling", "handBack", "fee"]).map((key, i) => ({
       key, lane: STEP_LANE[key], ...say[key],
-      state: i < at ? (key === "drying" && skipDry ? "skip" : "done") : i === at ? "now" : "next",
+      state: key === "fee" && paid ? "done" : i < at ? (key === "drying" && skipDry ? "skip" : "done") : i === at ? "now" : "next",
     }));
   };
   /** Newest first: only what has a time. */
@@ -168,11 +181,11 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
     };
   };
 
-  const card = (stage: FloorStage, x: Road, at: number, tins: number, extra: Pick<FloorCard, "key" | "nos" | "no" | "job" | "cancel" | "links"> & { amount: number; unit: FloorCard["unit"]; pooled?: boolean }): FloorCard => {
+  const card = (stage: FloorStage, x: Road, at: number, tins: number, extra: Pick<FloorCard, "key" | "nos" | "no" | "job" | "cancel" | "links"> & { due?: FloorCard["due"]; amount: number; unit: FloorCard["unit"]; pooled?: boolean }): FloorCard => {
     const { amount, unit, pooled, ...rest } = extra, out = (x.b && outputs.get(x.b.id)) ?? [];
     const steps = road(x, at, !!x.b && !x.load);
     return {
-      ...rest, own: x.own, who: x.own ? "" : x.who, variety: x.variety, stage, lane: LANE[stage], running: stage === "inDryer" || stage === "inMill",
+      due: null, ...rest, own: x.own, who: x.own ? "" : x.who, variety: x.variety, stage, lane: LANE[stage], running: stage === "inDryer" || stage === "inMill",
       kg: amount, tins: x.tins, unit, at, steps, facts: facts(x, out), ...money(x, tins, out, pooled), history: history(steps, x),
     };
   };
@@ -200,20 +213,24 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean): Prom
     }),
     ...open.sort((a, b) => a.b.startsAt.localeCompare(b.b.startsAt)).map(({ b, stage }) => {
       const left = looseOf.get(b.id), planned = b.status === "planned";
+      const cust = b.status === "milled" && b.customerId ? owed.get(b.customerId) : undefined, bill = fees.get(b.id);
+      // The page that receives money against an invoice: this batch's bill when it is the only one unpaid.
+      const collect = cust && `/receivables/receive?partner=${cust.id}${bill?.invoice && Math.abs(bill.due - cust.feeDue) < 1 ? `&invoice=${bill.invoice.id}` : ""}`;
       const looseKg = left?.items.reduce((s, i) => s + i.looseKg, 0) ?? 0;
       return card(stage, { own: b.own, who: b.own ? "" : nameOf(b.label), variety: b.variety, lotNo: b.lotNo, kg: b.kg, tins: b.tins, b, load: b.dryNo ? loadOf.get(b.dryNo) : undefined },
-        planned ? 2 : 3, b.tins ?? b.kg / b.kgPerTin, {
+        planned ? 2 : stage === "toCollect" ? 4 : 3, b.tins ?? b.kg / b.kgPerTin, {
           key: b.id, nos: [b.no, b.dryNo ?? "", b.lotNo ?? ""], no: b.lotNo ?? b.no,
-          amount: stage === "toPack" ? looseKg : stage === "toHandBack" ? owed.get(b.customerId!)!.riceDueKg : b.dryKg ?? b.kg,
-          unit: stage === "toPack" ? "loose" : stage === "toHandBack" ? "owed" : "paddy",
+          amount: stage === "toPack" ? looseKg : stage === "toHandBack" ? cust!.riceDueKg : stage === "toCollect" ? cust!.feeDue : b.dryKg ?? b.kg,
+          unit: stage === "toPack" ? "loose" : stage === "toHandBack" ? "owed" : stage === "toCollect" ? "fee" : "paddy",
+          due: stage === "toHandBack" && cust!.feeDue > 0 ? { mmk: cust!.feeDue, href: takesFees ? collect! : null } : null,
           cancel: planned ? { kind: "milling", id: b.id } : null,
           job: planned ? { do: "open", href: `/production/output?batch=${encodeURIComponent(b.no)}` }
             : left ? { do: "pack", batchId: b.id, items: left.items }
-            : { do: "handBack", cust: { id: b.customerId!, name: owed.get(b.customerId!)!.name, due: owed.get(b.customerId!)!.due }, bagKg: backBag },
+            : stage === "toCollect" ? { do: "open", href: collect! }
+            : { do: "handBack", cust: { id: cust!.id, name: cust!.name, due: cust!.due }, bagKg: backBag },
           links: [...lotLink(b.lotNo), ...(b.dryNo ? [{ label: b.dryNo, href: `/production/drying/history?q=${encodeURIComponent(b.dryNo)}` }] : []),
             { label: b.no, href: `/production/${b.no}` }, ...(b.docId ? [{ label: b.docNo ?? "", href: `/documents/${b.docId}` }] : []),
-            ...(b.customerId ? [{ label: t("cust.title"), href: `/production/customers?customer=${b.customerId}` }] : []),
-            ...(b.customerId && (fees.get(b.id)?.due ?? 0) > 0 ? [{ label: t("cust.takeFee", { n: nf(fees.get(b.id)!.due) }), href: "/finance/cash-receipt" }] : [])],
+            ...(b.customerId ? [{ label: t("cust.title"), href: `/production/customers?customer=${b.customerId}` }] : [])],
         });
     }),
   ];

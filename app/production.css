@@ -1579,3 +1579,7 @@ body:has(.fx)::before {
   .ml :is(.ml-btn, .mf-pick button, .ml-chips button, .ml-unit-pick button, .ml-field input, .ml-field select, .ml-count-grid input, .ml-quiet-act, .ml-x) { min-height: 52px; }
   .ml .mf-panel-top button { width: 52px; height: 52px; }
 }
+/* A customer's paddy ends with the rice given back and the fee collected (owner, 2026-12-24): the fee shows while it is unpaid. */
+.ml .mf-due { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 15px; font-weight: 600; }
+.ml .mf-due svg { flex: none; }
+.ml .mf-due > .ml-btn { flex: 1 1 100%; text-decoration: none; }

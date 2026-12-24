@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Cog, Flame, Package, Printer, Truck, Wheat, X } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Cog, Flame, HandCoins, Package, Printer, Truck, Wheat, X } from "lucide-react";
 import { HandBack } from "@/components/customer-board";
 import { CancelBatchButton } from "@/components/stage-forms";
 import { LoadForm, PackForm, PlanForm, UnloadForm } from "@/components/floor-forms";
@@ -15,15 +15,15 @@ import type { FloorCard, FloorRow, Lane } from "@/lib/mill-floor";
 const LANES: Lane[] = ["intake", "drying", "milling", "packing", "dispatch"];
 /** A picture for each stage, always beside its word: known at a glance by someone who reads slowly. */
 const ICONS = { intake: Wheat, drying: Flame, milling: Cog, packing: Package, dispatch: Truck };
-const Pic = ({ lane, size = 18, live }: { lane: Lane; size?: number; live?: boolean }) => {
-  const I = ICONS[lane];
+const Pic = ({ lane, size = 18, live, fee }: { lane: Lane; size?: number; live?: boolean; fee?: boolean }) => {
+  const I = fee ? HandCoins : ICONS[lane];
   return <span className={`mf-pic l-${lane}${live ? " live" : ""}`} aria-hidden="true"><I size={size} /></span>;
 };
 /** Breaks a line only between words; Burmese otherwise breaks inside one. */
 const Words = ({ text }: { text: string }) => text.split(" ").map((w, i) => <span key={i}>{i ? " " : ""}<span className="mf-word">{w}</span></span>);
 /** The picture of a job is the stage it takes the paddy to. */
 const JOB_LANE: Record<FloorCard["stage"], Lane> = {
-  waiting: "drying", inDryer: "drying", toPlan: "milling", toMill: "milling", inMill: "milling", toPack: "packing", toHandBack: "dispatch",
+  waiting: "drying", inDryer: "drying", toPlan: "milling", toMill: "milling", inMill: "milling", toPack: "packing", toHandBack: "dispatch", toCollect: "dispatch",
 };
 const nf = (v: number) => Math.round(v).toLocaleString("en-US");
 const REFRESH_MS = 60_000;
@@ -104,7 +104,7 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
 
   const lanes = (["all", ...LANES] as const).map((k) => {
     const of = mine.filter((c) => k === "all" || c.lane === k);
-    return { k, n: of.length, kg: of.reduce((s, c) => s + c.kg, 0), live: k !== "all" && of.some((c) => c.running) };
+    return { k, n: of.length, kg: of.reduce((s, c) => s + (c.unit === "fee" ? 0 : c.kg), 0), live: k !== "all" && of.some((c) => c.running) };
   });
 
   return (
@@ -120,7 +120,7 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
         {lanes.map(({ k, n, kg, live }) => (
           <button key={k} type="button" aria-pressed={lane === k} onClick={() => setLane(k)}>
             <span className="mf-lane-n">{k !== "all" && <Pic lane={k} live={live} />}<b key={n}>{n}</b></span>
-            <span>{k === "all" ? t("floor.all") : t(`column.${k}`)}</span>
+            <span>{k === "all" ? t("floor.all") : k === "dispatch" ? t("floor.handBack") : t(`column.${k}`)}</span>
             <small>{k === "all" ? t("floor.onFloor") : `${nf(kg)} ${t("unit.kg")}`}</small>
           </button>
         ))}
@@ -135,7 +135,8 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
               <span className="mf-head"><b>{c.no}</b><Whose own={c.own} /></span>
               <span><Amount card={c} /><span className="mf-who">{[c.who, c.variety !== c.no && c.variety].filter(Boolean).join(", ") || t("track.paddy")}</span></span>
               <span className="mf-road"><Status card={c} /><Bar card={c} /></span>
-              <span className="mf-next"><Pic lane={JOB_LANE[c.stage]} /><b><Words text={t(`floor.job.${c.stage}`)} /></b><ArrowRight size={18} aria-hidden="true" /></span>
+              {c.due && <span className="mf-due"><HandCoins size={18} aria-hidden="true" />{t("floor.feeOwed", { v: nf(c.due.mmk) })}</span>}
+              <span className="mf-next"><Pic lane={JOB_LANE[c.stage]} fee={c.stage === "toCollect"} /><b><Words text={t(`floor.job.${c.stage}`)} /></b><ArrowRight size={18} aria-hidden="true" /></span>
             </button>
           ))}
         </div>
@@ -161,7 +162,7 @@ function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDon
   const total = card.money.find((r) => r.strong);
   /** Part of the job is done; the card may still have more of it. */
   const stay = (_: string, text: string) => { onSaid(text); setForm(null); };
-  const stepName = (k: string) => t(k === "handBack" ? "floor.handBack" : `track.${k}`);
+  const stepName = (k: string) => t(k === "handBack" || k === "fee" ? `floor.${k}` : `track.${k}`);
 
   /** Out the way it came in, and quicker; at once where motion is turned down. */
   const leaving = useRef(false);
@@ -185,7 +186,7 @@ function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDon
     return () => document.documentElement.classList.remove("mf-open");
   }, []);
 
-  const jobText = <><Pic lane={JOB_LANE[card.stage]} size={20} /><span><Words text={t(`floor.job.${card.stage}`)} /></span><ArrowRight size={18} aria-hidden="true" /></>;
+  const jobText = <><Pic lane={JOB_LANE[card.stage]} fee={card.stage === "toCollect"} size={20} /><span><Words text={t(`floor.job.${card.stage}`)} /></span><ArrowRight size={18} aria-hidden="true" /></>;
   return (
     <section ref={box} tabIndex={-1} className={`mf-panel${slide ? " slide" : ""}${said ? " moved" : ""}`} aria-label={t("floor.details", { no: card.no })}>
       <header className="mf-panel-top">
@@ -208,7 +209,7 @@ function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDon
               <li key={x.key}>
                 <button type="button" aria-pressed={i === step} onClick={() => setStep(i)}>
                   <i className={`${x.state} l-${x.lane}${x.state === "now" && card.running ? " run" : ""}`} aria-hidden="true" />
-                  <Pic lane={x.lane} size={16} />
+                  <Pic lane={x.lane} fee={x.key === "fee"} size={16} />
                   <b>{stepName(x.key)}</b>
                   <span className={x.state === "now" ? `l-${x.lane}` : undefined}>{t(`floor.word.${x.state === "now" ? (card.running ? "running" : "waiting") : x.state}`)}</span>
                 </button>
@@ -227,6 +228,8 @@ function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDon
           {form === "job" && job.do === "pack" && <PackForm job={job} sizes={tools.sizes} bags={tools.bags} lastBag={tools.lastBag} onDone={stay} />}
           {form === "job" && job.do === "handBack" && <HandBack cust={job.cust} bagKg={job.bagKg} onDone={stay} />}
           {form === "direct" && job.do === "load" && <PlanForm from={job} now={tools.now} onDone={onDone} />}
+          {card.due && <div className="mf-due"><HandCoins size={18} aria-hidden="true" /><span>{t("floor.feeOwed", { v: nf(card.due.mmk) })}</span>
+            {card.due.href && <Link href={card.due.href} className="ml-btn ghost">{t("floor.job.toCollect")}</Link>}</div>}
           <div className="mf-side-acts">
             {job.do === "load" && <button type="button" className="ml-quiet-act" aria-expanded={form === "direct"} onClick={() => setForm(form === "direct" ? null : "direct")}>{t("floor.direct")}</button>}
             {card.cancel && <CancelBatchButton {...card.cancel} onDone={onDone} />}

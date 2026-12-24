@@ -61,7 +61,8 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   over the cards holds the next job as a short form, then the details
   (`lib/mill-floor.ts`, `components/mill-floor.tsx`, `floor-forms.tsx`). Floor
   workers use it in Burmese: [docs/09-mill-floor-handoff.md](docs/09-mill-floor-handoff.md)
-  has the rules its screens follow. Drying, milling and workers' fees are
+  has the rules its screens follow. A customer's paddy ends handed back with
+  its fee collected; the mill's own is packed and dispatched. Drying, milling and workers' fees are
   apart (rm0009): a line each on a customer's invoice, a record only on the
   mill's own batch.
 - **Records:** `/production/records` lists every lot on its road: paddy

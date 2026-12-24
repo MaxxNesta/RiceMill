@@ -203,7 +203,7 @@ export function CustomerBoard({ customers, bagKg, pick }: { customers: CustomerP
               {(cur.inStore > 0 || cur.feeDue > 0) && (
                 <div className="ml-cd-acts">
                   {cur.inStore > 0 && <Link href="/production/output" className="ml-btn ghost">{t("out.title")}</Link>}
-                  {cur.feeDue > 0 && <Link href="/finance/cash-receipt" className="ml-btn ghost">{t("cust.takeFee", { n: n(cur.feeDue) })}</Link>}
+                  {cur.feeDue > 0 && <Link href={`/receivables/receive?partner=${cur.id}`} className="ml-btn ghost">{t("cust.takeFee", { n: n(cur.feeDue) })}</Link>}
                 </div>
               )}
             </>
