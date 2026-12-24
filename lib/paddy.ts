@@ -80,22 +80,26 @@ export { BACK_KEYS, type BackKey, type BackKg } from "./toll-rules";
 export type CustomerLot = {
   id: string; no: string; customerId: string; variety: string; receivedOn: string;
   tins: number; kg: number; tinsLeft: number;
+  /** Tins the farmer sold the mill instead of having them milled (rm0011). */
+  tinsSold: number;
 };
 
 const lotName = (my: boolean, r: any) => (my && r.name_my ? r.name_my : r.name).replace(/^(Paddy|စပါး) - /, "");
 const lotRow = (my: boolean) => (r: any): CustomerLot => ({
   id: r.id, no: r.lot_no, customerId: r.customer_id, variety: lotName(my, r), receivedOn: r.received_on,
-  tins: r.tins, kg: r.kg, tinsLeft: r.tins_left,
+  tins: r.tins, kg: r.kg, tinsLeft: r.tins_left, tinsSold: r.tins_sold,
 });
 
 /** Every customer lot with what is still waiting to be milled, oldest first. */
 async function lots(co: string, my: boolean, onlyWaiting: boolean) {
   const rows = await sql`
     select l.id, l.lot_no, l.customer_id, i.name, i.name_my, to_char(l.received_on, 'YYYY-MM-DD') as received_on,
-           l.tins::float as tins, l.kg::float as kg, (l.tins - coalesce(m.tins, 0))::float as tins_left
+           l.tins::float as tins, l.kg::float as kg, (l.tins - coalesce(m.tins, 0) - s.tins)::float as tins_left, s.tins::float as tins_sold
       from customer_paddy_lot l join item i on i.id = l.item_id
       left join (select lot_id, sum(tins) as tins from customer_paddy_milling where company_id = ${co} group by lot_id) m on m.lot_id = l.id
-     where l.company_id = ${co} and (not ${onlyWaiting} or l.tins > coalesce(m.tins, 0))
+      -- tins sold to the mill (rm0011) leave the lot too
+      cross join lateral (select coalesce((select sum(cs.tins) from customer_paddy_sale cs join document sd on sd.id = cs.document_id where cs.lot_id = l.id and sd.reversed_by_document_id is null), 0) as tins) s
+     where l.company_id = ${co} and (not ${onlyWaiting} or l.tins > coalesce(m.tins, 0) + s.tins)
      order by l.received_on, l.lot_no`;
   return (rows as any[]).map(lotRow(my));
 }
@@ -130,15 +134,24 @@ export async function customerPaddy(co: string, my: boolean): Promise<CustomerPa
     sql`select customer_id, sum(head_a)::float as "headA", sum(head_b)::float as "headB", sum(broken_a)::float as "brokenA",
                sum(broken_b)::float as "brokenB", sum(bran)::float as bran
           from customer_rice_return where company_id = ${co} group by customer_id`,
-    sql`select l.customer_id,
-               coalesce(sum(s.outstanding) filter (where f.reversed_by_document_id is null), 0)::float as due,
-               (coalesce(sum(s.paid) filter (where f.reversed_by_document_id is null), 0)
-                + coalesce(sum(k.gross_total) filter (where k.reversed_by_document_id is null), 0))::float as paid
-          from customer_paddy_milling m join customer_paddy_lot l on l.id = m.lot_id
-          left join document f on f.id = m.fee_document_id
-          left join v_invoice_status s on s.document_id = m.fee_document_id
-          left join document k on k.id = m.kept_document_id
-         where m.company_id = ${co} group by l.customer_id`,
+    sql`select customer_id, sum(due)::float as due, sum(paid)::float as paid from (
+          select l.customer_id,
+                 coalesce(sum(s.outstanding) filter (where f.reversed_by_document_id is null), 0) as due,
+                 (coalesce(sum(s.paid) filter (where f.reversed_by_document_id is null), 0)
+                  + coalesce(sum(k.gross_total) filter (where k.reversed_by_document_id is null), 0)) as paid
+            from customer_paddy_milling m join customer_paddy_lot l on l.id = m.lot_id
+            left join document f on f.id = m.fee_document_id
+            left join v_invoice_status s on s.document_id = m.fee_document_id
+            left join document k on k.id = m.kept_document_id
+           where m.company_id = ${co} group by l.customer_id
+          union all
+          -- drying bills of their own (rm0012)
+          select l.customer_id, coalesce(sum(s.outstanding), 0), coalesce(sum(s.paid), 0)
+            from drying_batch d join customer_paddy_lot l on l.id = d.lot_id
+            join document f on f.id = d.fee_document_id and f.reversed_by_document_id is null
+            join v_invoice_status s on s.document_id = f.id
+           where d.company_id = ${co} group by l.customer_id
+        ) x group by customer_id`,
     sql`select distinct p.id, p.name from business_partner p join customer_paddy_lot l on l.customer_id = p.id where l.company_id = ${co}`,
   ]);
   const by = <T extends { customer_id: string }>(rows: T[]) => new Map(rows.map((r) => [r.customer_id, r]));
@@ -150,7 +163,8 @@ export async function customerPaddy(co: string, my: boolean): Promise<CustomerPa
     const received = mine.reduce((s, l) => s + l.tins, 0), inStore = mine.reduce((s, l) => s + l.tinsLeft, 0);
     const riceDueKg = BACK_KEYS.reduce((s, k) => s + due[k], 0);
     const riceReturnedKg = BACK_KEYS.reduce((s, k) => s + (b?.[k] ?? 0), 0);
-    const feeDue = f?.due ?? 0, milled = received - inStore;
+    const sold = mine.reduce((s, l) => s + l.tinsSold, 0);
+    const feeDue = f?.due ?? 0, milled = received - inStore - sold;
     const status = inStore > 0 ? (milled > 0 ? "pending" : "received")
       : riceDueKg > 0 ? (riceReturnedKg > 0 ? "partReturned" : "produced")
       : feeDue > 0 ? "fullyReturned" : "completed";

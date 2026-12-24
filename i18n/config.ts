@@ -1,7 +1,10 @@
-/** The languages the interface speaks. English is the default and the fallback. */
+/**
+ * The languages the interface speaks. Myanmar is the default (owner,
+ * 2026-12-24); English is the fallback for any key not yet translated.
+ */
 export const LOCALES = ["en", "my"] as const;
 export type Locale = (typeof LOCALES)[number];
-export const DEFAULT_LOCALE: Locale = "en";
+export const DEFAULT_LOCALE: Locale = "my";
 /** The cookie that carries the choice; the signed-in user's saved preference seeds it. */
 export const LOCALE_COOKIE = "erp_locale";
 export const isLocale = (v: unknown): v is Locale => LOCALES.includes(v as Locale);

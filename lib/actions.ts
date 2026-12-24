@@ -5930,7 +5930,8 @@ export async function chargeTollFee(x: { key: string; batchId: string; out: Mill
     r = await postOnce(co, x.key?.slice(0, 100) || null, async (tx) => {
       const [b] = await tx`
         select b.batch_no, b.lot_id, b.tins::float as tins, (b.tins * l.kg / l.tins)::float as kg, d.dry_kg::float as dry_kg,
-               b.drying_batch_id is not null as dried, l.lot_no, l.customer_id
+               -- Dried, and not already billed for it on a drying bill of its own (rm0012).
+               (b.drying_batch_id is not null and not exists (select 1 from drying_batch dd join document df on df.id = dd.fee_document_id and df.reversed_by_document_id is null where dd.id = b.drying_batch_id)) as dried, l.lot_no, l.customer_id
           from milling_batch b join customer_paddy_lot l on l.id = b.lot_id left join drying_batch d on d.id = b.drying_batch_id
          where b.id = ${x.batchId} and b.company_id = ${co} and b.closed_at is null and b.cancelled_at is null
            for update of b, l`;
@@ -5938,7 +5939,8 @@ export async function chargeTollFee(x: { key: string; batchId: string; out: Mill
       const bad = badOut(x.out, b.dry_kg ?? b.kg);
       if (bad) throw new Error(tm(`act.${bad}` as never));
       const [{ left }] = await tx`
-        select (l.tins - coalesce((select sum(tins) from customer_paddy_milling where lot_id = l.id), 0))::float as left
+        select (l.tins - coalesce((select sum(tins) from customer_paddy_milling where lot_id = l.id), 0)
+                - coalesce((select sum(cs.tins) from customer_paddy_sale cs join document sd on sd.id = cs.document_id where cs.lot_id = l.id and sd.reversed_by_document_id is null), 0))::float as left
           from customer_paddy_lot l where l.id = ${b.lot_id}`;
       if (b.tins > left + 1e-9) throw new Error(tm("act.overLot", { n: left }));
       const fee = tollFee(rule, {
@@ -6048,7 +6050,7 @@ export async function startDrying(x: {
 export async function finishDrying(x: {
   id: string; endedAt: string; moistureOut: number; dryKg: number; fuelKg: number;
 }): Promise<MillSaved> {
-  await requirePermission("inventory.manage");
+  const user = await requirePermission("inventory.manage");
   const tm = await serverT("mill");
   let no: string;
   try {
@@ -6056,10 +6058,13 @@ export async function finishDrying(x: {
     if (!/^[0-9a-f-]{36}$/i.test(x.id)) return { error: tm("act.noBatch") };
     if (!LOCAL_TIME.test(x.endedAt) || !millNum(x.moistureOut, 40) || !millNum(x.dryKg, 1_000_000) || x.dryKg <= 0
         || !millNum(x.fuelKg, 1_000_000)) return { error: tm("act.badNumber") };
+    // A farmer's load is billed for drying as it comes out (rm0012): the fee rule's drying fee a basket.
+    const [rule, locationId, [svDry]] = await Promise.all([tollRule(co), millWarehouse(co),
+      sql`select id from item where company_id = ${co} and code = ${FEE_CODES.drying}`]);
     no = await sql.begin(async (tx) => {
       const [b] = await tx`
         select b.batch_no, b.started_at, (${x.endedAt}::text::timestamp at time zone ${DISPLAY_TZ}) >= b.started_at as after,
-               coalesce(b.kg, b.tins * l.kg / l.tins)::float as kg_in
+               coalesce(b.kg, b.tins * l.kg / l.tins)::float as kg_in, b.tins::float as tins, l.customer_id, l.lot_no
           from drying_batch b left join customer_paddy_lot l on l.id = b.lot_id
          where b.id = ${x.id} and b.company_id = ${co} and b.ended_at is null and b.cancelled_at is null
            for update of b`;
@@ -6070,6 +6075,19 @@ export async function finishDrying(x: {
         update drying_batch set ended_at = (${x.endedAt}::text::timestamp at time zone ${DISPLAY_TZ}), moisture_out = ${x.moistureOut},
                dry_kg = ${x.dryKg}, fuel_kg = ${x.fuelKg}
          where id = ${x.id}`;
+      const fee = b.customer_id ? tollFee(rule, { paddyTins: b.tins, headKg: 0, brokenKg: 0, branKg: 0, dried: true }).drying : 0;
+      if (fee > 0) {
+        if (!can(user, "sales.post")) throw new Error(tm("act.dryNeedsBilling"));
+        if (!locationId) throw new Error(tm("act.noWarehouse"));
+        await assertMyBranch(locationId);
+        if (!svDry) throw new Error(tm("act.noFeeService"));
+        const bill = await postSaleWithDelivery({
+          companyId: co, partnerId: b.customer_id, locationId, docDate: todayLocal(), dueDate: todayLocal(),
+          memo: tm("act.dryMemo", { no: b.batch_no, tins: b.tins, lot: b.lot_no }), reference: b.batch_no,
+          lines: [{ itemId: svDry.id, qty: 1, unitPrice: fee }],
+        }, tx);
+        await tx`update drying_batch set fee_document_id = ${bill.id} where id = ${x.id}`;
+      }
       return b.batch_no as string;
     });
   } catch (e) {
@@ -6240,7 +6258,14 @@ export async function cancelMillBatch(x: { kind: "drying" | "milling"; id: strin
       : await sql`update drying_batch d set cancelled_at = now()
                    where d.id = ${x.id} and d.company_id = ${co} and d.cancelled_at is null
                      and not exists (select 1 from milling_batch m where m.drying_batch_id = d.id and m.cancelled_at is null)
+                     and not exists (select 1 from document f where f.id = d.fee_document_id and f.reversed_by_document_id is null)
                  returning batch_no`;
+    if (!rows.length && x.kind === "drying") {
+      // A load whose drying bill stands is not cancelled behind it: the bill is voided first.
+      const [billed] = await sql`select f.doc_no from drying_batch d join document f on f.id = d.fee_document_id and f.reversed_by_document_id is null
+                                  where d.id = ${x.id} and d.company_id = ${co} and d.cancelled_at is null`;
+      if (billed) return { error: tm("act.dryBilled", { no: billed.doc_no }) };
+    }
     if (!rows.length) return { error: tm("act.noBatch") };
     revalidatePath("/production", "layout");
     return { ok: true, no: rows[0].batch_no as string };
@@ -6297,6 +6322,67 @@ export async function receiveCustomerPaddy(x: {
   }
   revalidatePath("/production", "layout");
   return { ok: true, no };
+}
+
+/**
+ * A farmer sells the mill paddy they left for milling (rm0011): tins still
+ * waiting in their lot are bought at a price per tin, less the paddy rule's
+ * deduction for the moisture and impurity weighed at the gate. The tins
+ * leave the lot and come into stock as the mill's own paddy, on a purchase
+ * invoice from the farmer, owed to them until paid. Voiding the invoice
+ * puts the tins back in the lot.
+ */
+export async function sellLotToMill(x: { key: string; lotId: string; tins: number; price: number }): Promise<MillResult> {
+  const user = await requirePermission("purchase.post");
+  const tm = await serverT("mill");
+  let r: { id: string; docNo: string };
+  try {
+    const co = await companyId();
+    if (!UUID.test(x.lotId)) return { error: tm("act.noLot") };
+    if (!millNum(x.tins, 10_000) || x.tins <= 0) return { error: tm("act.noWeight") };
+    if (!millNum(x.price, 1_000_000) || x.price <= 0) return { error: tm("act.noPrice") };
+    const locationId = await millWarehouse(co);
+    if (!locationId) return { error: tm("act.noWarehouse") };
+    await assertMyBranch(locationId);
+    const [lot] = await sql`
+      select l.lot_no, l.customer_id, l.item_id, (l.kg / l.tins)::float as kg_per_tin, l.moisture::float as moisture, l.impurity::float as impurity
+        from customer_paddy_lot l where l.id = ${x.lotId} and l.company_id = ${co}`;
+    if (!lot) return { error: tm("act.noLot") };
+    const v = await paddyVariety(co, lot.item_id);
+    if (!v) return { error: tm("act.noVariety") };
+    const net = Math.round(x.tins * lot.kg_per_tin * 100) / 100;
+    const rule = await paddyRule(co);
+    const d = deduct(rule, net, lot.moisture, lot.impurity);
+    const amount = roundMoney(rule, (d.payableKg * x.price * (1 - d.priceCut / 100)) / v.kgPerTin);
+    if (amount <= 0) return { error: tm("act.noPrice") };
+    const today = todayLocal();
+    const memo = tm("act.soldMemo", {
+      lot: lot.lot_no, tins: x.tins, moisture: lot.moisture, impurity: lot.impurity,
+      paid: d.payableKg.toLocaleString("en-US"), price: x.price.toLocaleString("en-US"),
+    });
+    r = await postOnce(co, x.key?.slice(0, 100) || null, async (tx) => {
+      // The same lock as every plan on the floor, so the tins cannot be sold and planned at once.
+      await floorLock(tx, co);
+      const free = await freeOf(tx, co, { lotId: x.lotId });
+      if (x.tins > free + 1e-9) throw new Error(tm("act.overLot", { n: free }));
+      // The farmer now sells to the mill as well: a supplier, so their bill is found where bills are paid.
+      await tx`update business_partner set is_supplier = true where id = ${lot.customer_id} and not is_supplier`;
+      const bill = await postPurchaseWithReceipt({
+        companyId: co, partnerId: lot.customer_id, locationId, docDate: today, dueDate: today, memo, reference: lot.lot_no,
+        lines: [{ itemId: lot.item_id, qty: net, unitPrice: amount / net }],
+      }, tx);
+      await tx`
+        insert into customer_paddy_sale (company_id, lot_id, tins, document_id, client_key, created_by_id)
+        values (${co}, ${x.lotId}, ${x.tins}, ${bill.id}, ${x.key?.slice(0, 100) || null}, ${user.id})`;
+      return bill;
+    });
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) };
+  }
+  revalidatePath("/production", "layout");
+  revalidatePath("/purchases/invoices");
+  revalidatePath("/items/stock");
+  return { ok: true, docId: r.id, docNo: r.docNo };
 }
 
 /** Rice handed back to a customer: any part of what is owed, any day; never more than is owed. */

@@ -6,10 +6,11 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowRight, Check, ChevronLeft, ChevronRight, Cog, Flame, HandCoins, Package, Printer, Search, Truck, Wheat, X } from "lucide-react";
 import { HandBack } from "@/components/customer-board";
+import { Meter } from "@/components/production-bits";
 import { CancelBatchButton } from "@/components/stage-forms";
-import { LoadForm, PackForm, PlanForm, UnloadForm } from "@/components/floor-forms";
+import { LoadForm, PackForm, PlanForm, SellForm, UnloadForm } from "@/components/floor-forms";
 import type { EmptyBag, PackSize } from "@/lib/mill-batches";
-import type { FloorCard, FloorRow } from "@/lib/mill-floor";
+import type { FloorCard, FloorRow, Pay } from "@/lib/mill-floor";
 import { LANES, type Lane } from "@/lib/mill-lanes";
 
 /** A picture for each stage, always beside its word: known at a glance by someone who reads slowly. */
@@ -63,7 +64,7 @@ const Rows = ({ rows }: { rows: FloorRow[] }) => (
 
 const Said = ({ text }: { text: string }) => <p className="mf-said" role="status"><Check size={20} aria-hidden="true" /><span>{text}</span></p>;
 
-type Tools = { dryers: string[]; sizes: PackSize[]; bags: EmptyBag[]; lastBag: Record<string, string>; now: string; canSetFees: boolean };
+type Tools = { dryers: string[]; sizes: PackSize[]; bags: EmptyBag[]; lastBag: Record<string, string>; now: string; canSetFees: boolean; canBuy: boolean };
 
 /** `open`: the number of the paddy to start on, when a job on another page has just moved it. */
 export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?: string } & Tools) {
@@ -168,12 +169,59 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
   );
 }
 
+const PAY_LANE: Record<Pay["status"], Lane | null> = { paid: "milling", kind: "milling", part: "drying", unpaid: "dispatch", later: null };
+
+/**
+ * Where the money stands, open at the top of the panel: a tag for the state,
+ * a bar for how much is settled, and the figures. A farmer's batch is its fee
+ * bill; the mill's own paddy is what it still owes the farmers it bought from.
+ */
+function PayBlock({ pay, variety, collect, note }: { pay: Pay; variety: string; collect: string | null; note: string | null }) {
+  const t = useTranslations("mill");
+  const lane = PAY_LANE[pay.status], settled = pay.paid + pay.kept, of = pay.billed + pay.kept;
+  // A farmer's bills one by one (drying, then milling) and, once there are two, their total.
+  const billRows: FloorRow[] = pay.bills.map((b) => ({ k: t(b.kind === "dry" ? "floor.pay.dryBill" : "floor.pay.millBill"), v: mmk(t, b.amount) }));
+  const millLater = pay.kind === "fee" && pay.bills.length > 0 && !pay.bills.some((b) => b.kind === "mill");
+  const rows: FloorRow[] = pay.status === "later" ? [] : [
+    ...(billRows.length ? billRows : [{ k: t(pay.kind === "fee" ? "floor.pay.billed" : "floor.pay.bought"), v: mmk(t, pay.billed) }]),
+    ...(billRows.length > 1 ? [{ k: t("floor.pay.total"), v: mmk(t, pay.billed), strong: true }] : []),
+    ...(pay.kept > 0 ? [{ k: t("floor.pay.kept"), v: mmk(t, pay.kept) }] : []),
+    { k: t("floor.pay.paid"), v: mmk(t, pay.paid) },
+    { k: t(pay.kind === "fee" ? "floor.pay.toCollect" : "floor.pay.owed"), v: mmk(t, pay.due), strong: true },
+  ];
+  return (
+    <section className="mf-pay" aria-label={t("floor.pay.title")}>
+      <div className="mf-pay-head">
+        <h3>{t(pay.kind === "fee" ? "floor.pay.title" : "floor.pay.paddyTitle")}</h3>
+        <b className={`mf-pill${lane ? ` l-${lane}` : ""}`}>{pay.status === "paid" || pay.status === "kind" ? <Check size={15} aria-hidden="true" /> : <i className="mf-dot" aria-hidden="true" />}{t(`floor.pay.st.${pay.status}`)}</b>
+      </div>
+      {of > 0 && <Meter n={settled} of={of} label={t("floor.pay.meter", { paid: nf(settled), of: nf(of) })} />}
+      {rows.length > 0 && <Rows rows={rows} />}
+      {pay.sold && <>
+        <h3 className="mf-pay-sub">{t("floor.pay.soldTitle")}</h3>
+        <Rows rows={[
+          { k: t("floor.pay.paid"), v: mmk(t, pay.sold.paid) },
+          { k: t("floor.pay.owedThem"), v: mmk(t, pay.sold.due), strong: true },
+          ...(pay.sold.due > 0.5 && pay.due > 0.5 ? [{ k: t(pay.due >= pay.sold.due ? "floor.pay.netTheyOwe" : "floor.pay.netWeOwe"), v: mmk(t, Math.abs(pay.due - pay.sold.due)), strong: true }] : []),
+        ]} />
+      </>}
+      {(pay.kind === "paddy" || note || millLater) && <p className="mf-note">{pay.kind === "paddy" ? t("floor.pay.paddyNote", { variety, n: pay.open }) : millLater ? t("floor.pay.millLater") : note}</p>}
+      {(collect || pay.href || pay.bills.length > 1) && <div className="mf-pay-acts">
+        {collect && pay.due > 0.5 && <Link href={collect} className="ml-btn">{t("floor.job.toCollect")}</Link>}
+        {pay.bills.length > 1 ? pay.bills.map((b) => <Link key={b.href} href={b.href} className="ml-btn ghost">{t(b.kind === "dry" ? "floor.pay.dryBill" : "floor.pay.millBill")}</Link>)
+          : pay.href && <Link href={pay.href} className="ml-btn ghost">{t(pay.kind === "fee" ? "floor.pay.seeBill" : "floor.pay.seeBills")}</Link>}
+      </div>}
+    </section>
+  );
+}
+const mmk = (t: ReturnType<typeof useTranslations<"mill">>, v: number) => `${nf(v)} ${t("unit.mmk")}`;
+
 /** One card's details over the board: where it is, the next job, its paddy, money and history. Full screen on a phone. */
 function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDone }: {
   card: FloorCard; tools: Tools; pos: string; go: ((by: number) => void) | null; onClose: () => void; said: string; slide: boolean; onSaid: (text: string) => void; onDone: (no: string, text: string) => void;
 }) {
   const t = useTranslations("mill");
-  const [form, setForm] = useState<"job" | "direct" | null>(null);
+  const [form, setForm] = useState<"job" | "direct" | "sell" | null>(null);
   const [step, setStep] = useState(card.at);
   const box = useRef<HTMLElement>(null);
   const { job } = card, s = card.steps[step] ?? card.steps[card.at];
@@ -247,13 +295,17 @@ function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDon
           {form === "job" && job.do === "pack" && <PackForm job={job} sizes={tools.sizes} bags={tools.bags} lastBag={tools.lastBag} onDone={stay} />}
           {form === "job" && job.do === "handBack" && <HandBack cust={job.cust} bagKg={job.bagKg} onDone={stay} />}
           {form === "direct" && job.do === "load" && <PlanForm from={job} now={tools.now} onDone={onDone} />}
-          {card.due && <div className="mf-due"><HandCoins size={18} aria-hidden="true" /><span>{t("floor.feeOwed", { v: nf(card.due.mmk) })}</span>
+          {form === "sell" && job.do === "load" && !job.own && <SellForm job={job} onDone={onDone} />}
+          {/* The farmer's fee owed on all their bills; said once, in the payment block, when that is the same figure. */}
+          {card.due && !(card.pay && Math.abs(card.pay.due - card.due.mmk) < 1) && <div className="mf-due"><HandCoins size={18} aria-hidden="true" /><span>{t("floor.feeOwed", { v: nf(card.due.mmk) })}</span>
             {card.due.href && <Link href={card.due.href} className="ml-btn ghost">{t("floor.job.toCollect")}</Link>}</div>}
           <div className="mf-side-acts">
             {job.do === "load" && <button type="button" className="ml-quiet-act" aria-expanded={form === "direct"} onClick={() => setForm(form === "direct" ? null : "direct")}>{t("floor.direct")}</button>}
+            {job.do === "load" && !job.own && tools.canBuy && <button type="button" className="ml-quiet-act" aria-expanded={form === "sell"} onClick={() => setForm(form === "sell" ? null : "sell")}>{t("floor.sell")}</button>}
             {card.cancel && <CancelBatchButton {...card.cancel} onDone={onDone} />}
           </div>
         </div>
+        {card.pay && <PayBlock pay={card.pay} variety={card.variety} collect={card.due?.href ?? null} note={card.pay.status === "later" ? card.moneyNote : null} />}
         <section><h3>{t("floor.paddy")}</h3><Rows rows={card.facts} /></section>
         <div className="mf-folds">
         {card.money.length > 0 && <details className="mf-fold"><summary><span>{t("floor.money")}</span>{total && <b>{total.k}: {total.v}</b>}</summary><Rows rows={card.money} />

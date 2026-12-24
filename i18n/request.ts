@@ -6,7 +6,7 @@ import en from "../messages/en.json";
 /**
  * The language for this request, with no prefix in the URL: routes stay
  * exactly as they were. The cookie decides; without one, the signed-in user's
- * saved preference does; without that, English.
+ * saved preference does; without that, Myanmar.
  *
  * Messages are English with the chosen language laid over it, so a key not
  * yet translated shows in English rather than as a raw key.

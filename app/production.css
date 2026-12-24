@@ -1666,3 +1666,14 @@ body:has(.fx)::before {
 }
 /* Three figures side by side on a tablet leave no room beside the words. */
 @media (min-width: 761px) and (max-width: 1000px) { .ml .ml-stat .ml-gauge { position: static; } }
+
+/* The panel's payment block (owner, 2026-12-24): the state as a tag, a bar for what is settled, the figures. */
+.ml .mf-pay { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 14px; }
+.ml .mf-pay-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.ml .mf-pay-head h3 { margin: 0; }
+.ml .mf-pay .mf-pill svg { flex: none; }
+.ml .mf-pay .mf-rows > div:first-child { border-top: 0; }
+.ml .mf-pay .mf-note { margin: 0; }
+.ml .mf-pay-acts { display: flex; flex-wrap: wrap; gap: 8px; }
+.ml .mf-pay .ml-meter { display: block; width: 100%; height: 8px; margin: 0; background: color-mix(in srgb, var(--ink) 16%, transparent); }
+.ml .mf-pay .mf-pay-sub { margin: 6px 0 0; }

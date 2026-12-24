@@ -7262,7 +7262,11 @@
       "noFeeService": "The Drying fee and Workers' fee services are missing: products SV-DRY and SV-LABOUR.",
       "savedTitle": "Saved",
       "refused": "Not saved. {why}",
-      "badPart": "A part-filled bag is one bag holding less than its size."
+      "badPart": "A part-filled bag is one bag holding less than its size.",
+      "soldMemo": "Paddy sold to the mill from {lot}: {tins} baskets, {moisture}% moisture, {impurity}% impurity; paid on {paid} kg at {price} MMK a basket",
+      "dryMemo": "Drying fee: {no}, {tins} baskets of {lot}",
+      "dryBilled": "This load is billed for drying ({no}). Void that bill first.",
+      "dryNeedsBilling": "This farmer's load is billed for drying as it comes out, and you may not post sales. Ask someone who may."
     },
     "step": {
       "station": "{station} on the factory",
@@ -7885,7 +7889,37 @@
       "moreOne": "One more",
       "miss": {
         "moisture": "Type the moisture the meter shows."
-      }
+      },
+      "pay": {
+        "title": "Payment",
+        "paddyTitle": "Paid to farmers",
+        "st": {
+          "paid": "Paid",
+          "part": "Part paid",
+          "unpaid": "Not paid",
+          "kind": "Paid in kind",
+          "later": "Billed at milling"
+        },
+        "billed": "Fee billed",
+        "bought": "Paddy bought",
+        "kept": "Kept in kind",
+        "paid": "Paid",
+        "toCollect": "To collect",
+        "owed": "Still owed",
+        "meter": "{paid} of {of} MMK settled",
+        "paddyNote": "All {variety} paddy bought from farmers: {n, plural, =0 {every bill is paid} one {# bill not fully paid} other {# bills not fully paid}}.",
+        "seeBill": "See the bill",
+        "seeBills": "See the bills",
+        "soldTitle": "Paddy bought from them",
+        "owedThem": "Still owed to them",
+        "netTheyOwe": "After both, they owe",
+        "netWeOwe": "After both, we owe them",
+        "dryBill": "Drying bill",
+        "millBill": "Milling bill",
+        "total": "Total",
+        "millLater": "The milling bill comes when the paddy is milled."
+      },
+      "sell": "Buy from the farmer"
     },
     "dryerName": {
       "DRYER-01": "Dryer 1",
@@ -7905,7 +7939,15 @@
       "oddYield": "Rice is {pct}% of the paddy, which is too high. Count again.",
       "tareOver": "The empty truck cannot weigh as much as the full one. Check both.",
       "leftLoose": "{name}: {kg} kg left loose.",
-      "packedPart": "{no}: {kg} kg packed in one {size}."
+      "packedPart": "{no}: {kg} kg packed in one {size}.",
+      "sold": "{no}: {tins} baskets bought from the farmer. Owed to them until paid."
+    },
+    "sell": {
+      "amount": "How much to buy",
+      "price": "Price a basket",
+      "note": "{kg} kg, about {amount} MMK before the deduction for the moisture and impurity weighed at the gate. Owed to the farmer until paid.",
+      "missPrice": "Enter the price a basket.",
+      "submit": "Buy from the farmer"
     }
   }
 }

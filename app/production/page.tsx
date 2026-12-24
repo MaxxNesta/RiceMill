@@ -16,7 +16,7 @@ export default async function MillFloorPage({ searchParams }: { searchParams: Pr
   const user = await requireUser();
   const co = user.companyId, my = (await getLocale()) === "my";
   const [t, cards, sizes, bags, lastBag] = await Promise.all([
-    getTranslations("mill"), millFloor(co, my, can(user, "cost.view"), can(user, "sales.post"), can(user, "sales.view")), packSizes(co, my), emptyBags(co, my), lastBagBySize(co),
+    getTranslations("mill"), millFloor(co, my, can(user, "cost.view"), can(user, "sales.post"), can(user, "sales.view"), can(user, "purchase.view")), packSizes(co, my), emptyBags(co, my), lastBagBySize(co),
   ]);
   return (
     <MillPage>
@@ -27,7 +27,7 @@ export default async function MillFloorPage({ searchParams }: { searchParams: Pr
           <Link href="/production/intake" className="ml-btn">{t("in.title")}</Link>
         </div>
       </header>
-      <MillFloor key={open} open={open} cards={cards} dryers={DRYERS} sizes={sizes} bags={bags} lastBag={lastBag} now={localNow()} canSetFees={can(user, "settings.manage")} />
+      <MillFloor key={open} open={open} cards={cards} dryers={DRYERS} sizes={sizes} bags={bags} lastBag={lastBag} now={localNow()} canSetFees={can(user, "settings.manage")} canBuy={can(user, "purchase.post")} />
     </MillPage>
   );
 }

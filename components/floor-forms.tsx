@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Minus, Plus } from "lucide-react";
 import { Extra, LeaveLoose, Miss, NumField, PackBlock, PaddyQty, PostStatus, dryerName, fitting, partOfBag, usePost } from "@/components/stage-forms";
-import { packRice, planMilling, startDrying, type BatchSource } from "@/lib/actions";
+import { packRice, planMilling, sellLotToMill, startDrying, type BatchSource } from "@/lib/actions";
 import type { EmptyBag, PackSize } from "@/lib/mill-batches";
 import type { FloorJob } from "@/lib/mill-floor";
 
@@ -123,6 +123,29 @@ export function PackForm({ job, sizes, bags: empties, lastBag, onDone }: {
       {n > 0 && !short && !part && <p className="ml-quiet">{t("floor.packNote", { kg: nf(n * size.kg), left: nf(item.looseKg - n * size.kg) })}</p>}
       <Submit text={t("pk.submit")} off={n <= 0 || short} post={post} />
       <LeaveLoose key={item.itemId} batchId={job.batchId} itemId={item.itemId} name={item.name} kg={item.looseKg} onDone={onDone} />
+    </form>
+  );
+}
+
+/**
+ * A farmer sells the mill the paddy still waiting in their lot: how much, at
+ * what price a basket. The paddy rule's deduction for the moisture and
+ * impurity weighed at the gate comes off on the server, as at intake.
+ */
+export function SellForm({ job, onDone }: { job: Job<"load">; onDone: Done }) {
+  const t = useTranslations("mill");
+  const [kg, setKg] = useState(job.maxKg);
+  const [price, setPrice] = useState(0);
+  const tins = r2(kg / job.kgPerTin);
+  const post = usePost(onDone, true);
+  return (
+    <form className="ml-floor-form" onSubmit={(e) => { e.preventDefault(); post.run(() => sellLotToMill({ key: post.key, lotId: job.id, tins, price }), (no) => t("fb.sold", { no, tins: tins.toLocaleString("en-US") })); }}>
+      <div className="ml-fields">
+        <PaddyQty label={t("sell.amount")} kg={kg} onKg={setKg} kgPerTin={job.kgPerTin} max={job.maxKg} />
+        <NumField label={t("sell.price")} value={price} onChange={setPrice} unit={t("unit.mmk")} step={100} wide />
+      </div>
+      {price > 0 && kg > 0 && <p className="ml-quiet">{t("sell.note", { kg: nf(kg), amount: nf(tins * price) })}</p>}
+      <Submit text={t("sell.submit")} off={false} miss={kg <= 0 ? t("act.noWeight") : price <= 0 ? t("sell.missPrice") : ""} post={post} />
     </form>
   );
 }

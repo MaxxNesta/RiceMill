@@ -539,7 +539,7 @@ export function OutputForm({ open, varieties, bagKg, toll, batchNo }: {
   const riceCost = (b?.kg ?? 0) * costPerKg - credit;
   // The mill's own fee rule (Production settings): per bag of rice, per basket of paddy or per kg, in cash or in kind.
   const settle = toll.settles.includes(pick) ? pick : toll.settles[0];
-  const fee = tollFee(toll, { paddyTins: b ? b.tins ?? b.kg / b.kgPerTin : 0, headKg: head, brokenKg: broken, branKg: bran, dried: !!b?.dryNo });
+  const fee = tollFee(toll, { paddyTins: b ? b.tins ?? b.kg / b.kgPerTin : 0, headKg: head, brokenKg: broken, branKg: bran, dried: !!b?.dryNo && !b?.dryBilled });
   const pays = settle === "cash" ? fee.cash : fee[settle].pays;
   // The mill's own paddy owes nobody: its fees are the batch's cost, in full.
   const parts = feeParts(fee, own ? "cash" : settle);

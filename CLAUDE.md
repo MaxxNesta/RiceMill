@@ -37,6 +37,13 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   with its fee documents; rice goes back in any number of parts
   (`returnCustomerRice`). Waiting tins, rice owed back, status and unpaid fee
   are worked out (`customerPaddy` in lib/paddy.ts), never stored.
+- **Sell to the mill (rm0011, owner 2026-12-24):** a farmer may sell the
+  mill tins still waiting in their lot (`sellLotToMill`, the floor panel's
+  "တောင်သူဆီက ဝယ်ရန်", Buy from the farmer): a purchase invoice from the farmer at a price a
+  basket, less the paddy rule's deduction for the lot's moisture and
+  impurity; the tins come into stock as the mill's own paddy. Row in
+  `customer_paddy_sale`; voiding the invoice puts the tins back. A lot's
+  waiting tins are received less milled less sold, wherever worked out.
 - **Drying and milling batches (rm0005), outside the ledger:** a drying batch
   `DRY-YYYY-NNN` holds own paddy (kg) or a customer lot (tins) from load to
   unload (`startDrying`, `finishDrying`); a milling batch `MIL-YYYY-NNN` is
@@ -70,6 +77,11 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   its fee collected; the mill's own is packed and dispatched. Drying, milling and workers' fees are
   apart (rm0009): a line each on a customer's invoice, a record only on the
   mill's own batch.
+  A farmer's paddy has two bills (rm0012, owner 2026-12-24): unloading the
+  dryer posts the drying bill (SV-DRY, `drying_batch.fee_document_id`), and
+  the milling bill then leaves drying out; the floor panel shows both and
+  their total. A load dried before rm0012 keeps drying on its milling bill.
+  A load whose drying bill stands is not cancelled until the bill is voided.
 - **Records:** `/production/records` lists every lot on its road: paddy
   free in store (own by variety, customers' lots), dryer loads not yet
   planned, and milling batches, each with a stage bar whose steps link to

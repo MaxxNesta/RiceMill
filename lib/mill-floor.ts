@@ -1,8 +1,8 @@
 import { getTranslations } from "next-intl/server";
 import { sql } from "./db";
 import {
-  batchFees, batchOutputs, dryingHistory, freeSources, localNow, millingHistory, packProgress, packText, packingHistory, toPack,
-  type BatchFees, type DryingRecord, type MillingRecord, type OutputLine, type Packable,
+  batchFees, batchOutputs, dryBills, dryingHistory, farmerSales, freeSources, localNow, millingHistory, paddyBills, packProgress, packText, packingHistory, toPack,
+  type BatchFees, type Bill, type DryingRecord, type MillingRecord, type OutputLine, type Packable,
 } from "./mill-batches";
 import { customerPaddy, millMasters, tollRule, type CustomerPaddy } from "./paddy";
 import { STEP_LANE, type Lane } from "./mill-lanes";
@@ -27,6 +27,15 @@ export type FloorJob =
   | { do: "handBack"; cust: Pick<CustomerPaddy, "id" | "name" | "due">; bagKg: Record<BackKey, number> }
   | { do: "open"; href: string };
 export type FloorRow = { k: string; v: string; strong?: boolean };
+export type PayStatus = "paid" | "part" | "unpaid" | "kind" | "later";
+export type Pay = {
+  kind: "fee" | "paddy"; status: PayStatus; billed: number; kept: number; paid: number; due: number; open: number; href: string | null;
+  /** A farmer who sold the mill paddy from their lots: what the mill paid them and still owes them, against their fee. */
+  sold: { paid: number; due: number } | null;
+  /** A farmer's bills one by one: drying, billed at unloading (rm0012), then milling. Their sum is `billed`. */
+  bills: { kind: "dry" | "mill"; no: string; amount: number; href: string }[];
+};
+
 export type FloorCard = {
   key: string;
   /** Every number this paddy goes by, so a new number still finds its card. */
@@ -40,6 +49,12 @@ export type FloorCard = {
   at: number; steps: FloorStep[]; job: FloorJob;
   cancel: { kind: "drying" | "milling"; id: string } | null;
   facts: FloorRow[]; money: FloorRow[]; moneyNote: string | null;
+  /**
+   * Where the money stands. fee: a farmer's batch, its fee bill (later: billed
+   * at milling). paddy: the mill's own, what it owes the farmers it bought the
+   * variety from. Null for whoever may not see it.
+   */
+  pay: Pay | null;
   links: { label: string; href: string }[];
   history: { at: string; name: string; text: string }[];
 };
@@ -54,11 +69,15 @@ const byProduct = (l: OutputLine) => !l.product?.startsWith("head");
 /**
  * `takesFees`: this person may receive money. For anyone else a card is finished once the rice is given back.
  * `seeFees`: this person may see what customers are billed and owe (sales.view); for anyone else those stay off the cards.
+ * `seeBills`: this person may see what the mill owes for paddy it bought (purchase.view).
  */
-export async function millFloor(co: string, my: boolean, seeCost: boolean, takesFees: boolean, seeFees: boolean): Promise<FloorCard[]> {
-  const [t, free, loads, batches, loose, packs, customers, fees, rule, masters] = await Promise.all([
+export async function millFloor(co: string, my: boolean, seeCost: boolean, takesFees: boolean, seeFees: boolean, seeBills: boolean): Promise<FloorCard[]> {
+  const [t, free, loads, batches, loose, packs, customers, fees, rule, masters, bills, sales, dried] = await Promise.all([
     getTranslations("mill"), freeSources(sql, co, my), dryingHistory(co, my), millingHistory(co, my), packProgress(sql, co, my),
     packingHistory(co, my), customerPaddy(co, my), batchFees(co), tollRule(co), millMasters(co, my),
+    seeBills ? paddyBills(co, my) : Promise.resolve(new Map<string, { paid: number; due: number; open: number }>()),
+    seeBills ? farmerSales(co) : Promise.resolve(new Map<string, { paid: number; due: number }>()),
+    seeFees ? dryBills(co) : Promise.resolve(new Map<string, Bill>()),
   ]);
   const now = localNow().replace("T", " ");
   const kg = (v: number) => `${nf(v)} ${t("unit.kg")}`, mmk = (v: number) => `${nf(v)} ${t("unit.mmk")}`;
@@ -166,12 +185,18 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
   });
   const money = (x: Road, tins: number, out: OutputLine[], pooled = false): Pick<FloorCard, "money" | "moneyNote"> => {
     const f: BatchFees | undefined = x.b && fees.get(x.b.id);
-    const feeRows: FloorRow[] = f ? FEES.map((k) => ({ k: t(`fee.line.${k}`), v: mmk(f[k]) })) : [];
+    // A farmer's load billed for drying as it came out: that bill is the drying line, the milling bill has none.
+    const d = !x.own && x.load ? dried.get(x.load.no) : undefined;
+    const feeRows: FloorRow[] = f ? FEES.map((k) => ({ k: t(`fee.line.${k}`), v: mmk(f[k] + (k === "drying" ? d?.amount ?? 0 : 0)) })) : [];
     if (!x.own && !seeFees) return { money: [], moneyNote: null };
     if (!x.own) return f ? {
-      money: [...feeRows, ...(f.kept ? [{ k: t("floor.kept"), v: mmk(f.kept) }] : []), { k: t("floor.paid"), v: mmk(f.paid) }, { k: t("floor.toCollect"), v: mmk(f.due), strong: true }],
+      money: [...feeRows, ...(f.kept ? [{ k: t("floor.kept"), v: mmk(f.kept) }] : []), { k: t("floor.paid"), v: mmk(f.paid + (d?.paid ?? 0)) },
+        { k: t("floor.toCollect"), v: mmk(f.due + (d?.due ?? 0)), strong: true }],
       moneyNote: null,
-    } : { money: expected(x, tins, pooled), moneyNote: t("floor.billLater") };
+    } : {
+      money: expected(x, tins, pooled).map((r) => (d && r.k === t("fee.line.drying") ? { k: r.k, v: mmk(d.amount) } : r)),
+      moneyNote: t(d ? "floor.pay.millLater" : "floor.billLater"),
+    };
     const milled = !!x.b?.closedAt;
     const cost = milled ? out.reduce((s, l) => s + (l.value ?? 0), 0) : x.kg * (costOf.get(x.variety) ?? 0);
     const by = out.filter(byProduct).reduce((s, l) => s + (l.value ?? 0), 0);
@@ -187,12 +212,32 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
     };
   };
 
+  const statusOf = (billed: number, paid: number, due: number, kept: number): PayStatus =>
+    billed <= 0.5 ? (kept > 0 ? "kind" : "paid") : due <= 0.5 ? "paid" : paid > 0.5 ? "part" : "unpaid";
+  const pay = (x: Road): Pay | null => {
+    if (!x.own) {
+      if (!seeFees) return null;
+      const farmer = x.b?.customerId ?? (x.lotNo ? lots.get(x.lotNo)?.customerId : undefined);
+      const sold = (farmer && sales.get(farmer)) || null;
+      const f = x.b && fees.get(x.b.id), d = x.load ? dried.get(x.load.no) : undefined;
+      const list: Pay["bills"] = [
+        ...(d ? [{ kind: "dry" as const, no: d.no, amount: d.amount, href: `/documents/${d.id}` }] : []),
+        ...(f?.invoice ? [{ kind: "mill" as const, no: f.invoice.no, amount: f.paid + f.due, href: `/documents/${f.invoice.id}` }] : []),
+      ];
+      if (!f && !d) return { kind: "fee", status: "later", billed: 0, kept: 0, paid: 0, due: 0, open: 0, href: null, sold, bills: [] };
+      const paid = (f?.paid ?? 0) + (d?.paid ?? 0), due = (f?.due ?? 0) + (d?.due ?? 0), kept = f?.kept ?? 0;
+      return { kind: "fee", status: statusOf(paid + due, paid, due, kept), billed: paid + due, kept, paid, due, open: 0, href: list.length === 1 ? list[0].href : null, sold, bills: list };
+    }
+    const p = seeBills ? bills.get(x.variety) : undefined;
+    if (!p) return null;
+    return { kind: "paddy", status: statusOf(p.paid + p.due, p.paid, p.due, 0), billed: p.paid + p.due, kept: 0, paid: p.paid, due: p.due, open: p.open, href: "/purchases/invoices", sold: null, bills: [] };
+  };
   const card = (stage: FloorStage, x: Road, at: number, tins: number, extra: Pick<FloorCard, "key" | "nos" | "no" | "job" | "cancel" | "links"> & { due?: FloorCard["due"]; amount: number; unit: FloorCard["unit"]; pooled?: boolean }): FloorCard => {
     const { amount, unit, pooled, ...rest } = extra, out = (x.b && outputs.get(x.b.id)) ?? [];
     const steps = road(x, at, !!x.b && !x.load);
     return {
       due: null, ...rest, own: x.own, who: x.own ? "" : x.who, variety: x.variety, stage, lane: LANE[stage], running: stage === "inDryer" || stage === "inMill",
-      kg: amount, tins: x.tins, unit, at, steps, facts: facts(x, out), ...money(x, tins, out, pooled), history: history(steps, x),
+      kg: amount, tins: x.tins, unit, at, steps, facts: facts(x, out), ...money(x, tins, out, pooled), pay: pay(x), history: history(steps, x),
     };
   };
   const lotLink = (no: string | null) => (no ? [{ label: no, href: `/production/intake/history?q=${encodeURIComponent(no)}` }] : []);

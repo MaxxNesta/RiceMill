@@ -33,6 +33,8 @@ export type DryingRow = {
 export type MillingRow = {
   id: string; no: string; own: boolean; itemId: string | null; label: string; variety: string; kg: number; tins: number | null; kgPerTin: number; dryKg: number | null;
   dryNo: string | null; line: string; shift: string; operator: string; startsAt: string;
+  /** Its dryer load was billed for drying on its own (rm0012), so the milling bill leaves drying out. */
+  dryBilled: boolean;
 };
 
 const variety = (my: boolean, r: any) => (my && r.name_my ? r.name_my : r.name).replace(/^(Paddy|စပါး) - /, "");
@@ -68,7 +70,9 @@ export async function freeSources(q: Q, co: string, my: boolean): Promise<Source
         left join (select item_id, sum(qty_on_hand) as qty from v_stock_on_hand where company_id = ${co} group by item_id) s on s.item_id = i.id
        where i.company_id = ${co} and i.is_active and i.is_stocked order by i.code`,
     q`select l.id, l.lot_no, l.customer_id, p.name as customer, i.name, i.name_my, (l.kg / l.tins)::float as kg_per_tin,
-             (l.tins - coalesce((select sum(tins) from customer_paddy_milling where lot_id = l.id), 0))::float as left
+             (l.tins - coalesce((select sum(tins) from customer_paddy_milling where lot_id = l.id), 0)
+              -- tins sold to the mill (rm0011) leave the lot too
+              - coalesce((select sum(cs.tins) from customer_paddy_sale cs join document sd on sd.id = cs.document_id where cs.lot_id = l.id and sd.reversed_by_document_id is null), 0))::float as left
         from customer_paddy_lot l join item i on i.id = l.item_id join business_partner p on p.id = l.customer_id
        where l.company_id = ${co} order by l.received_on, l.lot_no`,
   ]);
@@ -114,14 +118,15 @@ export async function dryingOnFloor(co: string, my: boolean): Promise<DryingRow[
 export async function openMilling(co: string, my: boolean): Promise<MillingRow[]> {
   const rows = await sql`
     select b.id, b.batch_no, b.item_id, b.line, b.shift, b.operator,
-           to_char(b.starts_at at time zone ${DISPLAY_TZ}, 'YYYY-MM-DD HH24:MI') as starts_at, d.batch_no as dry_no, d.dry_kg::float as dry_kg, ${SOURCE_COLS}
+           to_char(b.starts_at at time zone ${DISPLAY_TZ}, 'YYYY-MM-DD HH24:MI') as starts_at, d.batch_no as dry_no, d.dry_kg::float as dry_kg,
+           exists (select 1 from document f where f.id = d.fee_document_id and f.reversed_by_document_id is null) as dry_billed, ${SOURCE_COLS}
       from milling_batch b ${SOURCE(co)}
       left join drying_batch d on d.id = b.drying_batch_id
      where b.company_id = ${co} and b.cancelled_at is null and b.closed_at is null
      order by b.starts_at, b.batch_no`;
   return rows.map((r: any) => ({
     id: r.id, no: r.batch_no, own: !r.customer, itemId: r.item_id, label: label(my, r), variety: variety(my, r), kg: r.kg_in, tins: r.tins, kgPerTin: r.kg_per_tin,
-    dryKg: r.dry_kg, dryNo: r.dry_no, line: r.line, shift: r.shift, operator: r.operator, startsAt: r.starts_at,
+    dryKg: r.dry_kg, dryNo: r.dry_no, line: r.line, shift: r.shift, operator: r.operator, startsAt: r.starts_at, dryBilled: r.dry_billed,
   }));
 }
 
@@ -320,6 +325,7 @@ export async function millingHistory(co: string, my: boolean, no?: string): Prom
   const rows = await sql`
     select b.id, b.batch_no, b.line, b.shift, b.operator, ${day(sql`b.starts_at`)} as starts_at, ${day(sql`b.closed_at`)} as closed_at,
            b.cancelled_at is not null as cancelled, d.batch_no as dry_no, d.dry_kg::float as dry_kg,
+           exists (select 1 from document f where f.id = d.fee_document_id and f.reversed_by_document_id is null) as dry_billed,
            b.document_id as doc_id, doc.doc_no,
            coalesce((select sum(l.base_qty) from document_line l join item i on i.id = l.item_id
                       join item_group g on g.id = i.item_group_id and g.code = 'RC'
@@ -335,7 +341,7 @@ export async function millingHistory(co: string, my: boolean, no?: string): Prom
   return rows.map((r): MillingRecord => ({
     id: r.id, no: r.batch_no, own: !r.customer, label: label(my, r), variety: variety(my, r), kg: r.kg_in, tins: r.tins, kgPerTin: r.kg_per_tin,
     dryKg: r.dry_kg, dryNo: r.dry_no, line: r.line, shift: r.shift, operator: r.operator, startsAt: r.starts_at,
-    closedAt: r.closed_at, docId: r.doc_id, docNo: r.doc_no, riceKg: r.rice_kg, packedKg: r.packed_kg, lotNo: r.lot_no, customerId: r.customer_id,
+    closedAt: r.closed_at, docId: r.doc_id, docNo: r.doc_no, riceKg: r.rice_kg, packedKg: r.packed_kg, lotNo: r.lot_no, customerId: r.customer_id, dryBilled: r.dry_billed,
     status: r.cancelled ? "cancelled" : r.closed_at ? "milled" : "planned",
   }));
 }
@@ -393,6 +399,47 @@ export async function batchOutputs(co: string, my: boolean, list: Milled[]): Pro
 }
 
 export const batchOutput = async (co: string, my: boolean, b: Milled) => (await batchOutputs(co, my, [b])).get(b.id) ?? [];
+
+/**
+ * What the mill owes the farmers it bought paddy from, per variety (its
+ * display name): the paddy purchase invoices' paid and unpaid parts, and how
+ * many are not fully paid. Own paddy is pooled by variety, so this is the
+ * whole variety, not one batch.
+ */
+export async function paddyBills(co: string, my: boolean): Promise<Map<string, { paid: number; due: number; open: number }>> {
+  const rows = await sql`
+    select i.name, i.name_my, sum(s.paid)::float as paid, sum(greatest(s.outstanding, 0))::float as due,
+           (count(*) filter (where s.outstanding > 0.5))::int as open
+      from v_invoice_status s join document d on d.id = s.document_id
+      join lateral (select distinct l.item_id from document_line l where l.document_id = d.id) li on true
+      join item i on i.id = li.item_id join item_group g on g.id = i.item_group_id and g.code = 'PD'
+     where s.company_id = ${co} and s.doc_type = 'PURCHASE_INVOICE' and d.status = 'POSTED' and d.reversed_by_document_id is null
+     group by i.id, i.name, i.name_my`;
+  return new Map(rows.map((r) => [variety(my, r), { paid: r.paid, due: r.due, open: r.open }]));
+}
+
+/** What the mill owes each farmer for paddy they sold it from their lots (rm0011), by farmer: paid and still owed. Voided sales count for nothing. */
+export async function farmerSales(co: string): Promise<Map<string, { paid: number; due: number }>> {
+  const rows = await sql`
+    select l.customer_id, sum(s.paid)::float as paid, sum(greatest(s.outstanding, 0))::float as due
+      from customer_paddy_sale cs join customer_paddy_lot l on l.id = cs.lot_id
+      join document d on d.id = cs.document_id and d.reversed_by_document_id is null
+      join v_invoice_status s on s.document_id = d.id
+     where cs.company_id = ${co} group by l.customer_id`;
+  return new Map(rows.map((r) => [r.customer_id as string, { paid: r.paid, due: r.due }]));
+}
+
+export type Bill = { amount: number; paid: number; due: number; id: string; no: string };
+
+/** Each farmer's dryer load billed for drying on its own (rm0012), by its number (DRY-…). A voided bill counts for nothing. */
+export async function dryBills(co: string): Promise<Map<string, Bill>> {
+  const rows = await sql`
+    select d.batch_no, f.id, f.doc_no, (s.paid + greatest(s.outstanding, 0))::float as amount, s.paid::float as paid, greatest(s.outstanding, 0)::float as due
+      from drying_batch d join document f on f.id = d.fee_document_id and f.reversed_by_document_id is null
+      join v_invoice_status s on s.document_id = f.id
+     where d.company_id = ${co}`;
+  return new Map(rows.map((r) => [r.batch_no as string, { amount: r.amount, paid: r.paid, due: r.due, id: r.id, no: r.doc_no }]));
+}
 
 export type BatchFees = {
   milling: number; drying: number; labour: number;
