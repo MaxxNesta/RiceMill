@@ -256,8 +256,8 @@ function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDon
         </div>
         <section><h3>{t("floor.paddy")}</h3><Rows rows={card.facts} /></section>
         <div className="mf-folds">
-        <details className="mf-fold"><summary><span>{t("floor.money")}</span>{total && <b>{total.k}: {total.v}</b>}</summary><Rows rows={card.money} />
-          <p className="mf-note">{card.moneyNote} {tools.canSetFees && <Link href="/production/settings/fee" className="ml-rule-link">{t("floor.setFees")}</Link>}</p></details>
+        {card.money.length > 0 && <details className="mf-fold"><summary><span>{t("floor.money")}</span>{total && <b>{total.k}: {total.v}</b>}</summary><Rows rows={card.money} />
+          <p className="mf-note">{card.moneyNote} {tools.canSetFees && <Link href="/production/settings/fee" className="ml-rule-link">{t("floor.setFees")}</Link>}</p></details>}
         {card.history.length > 0 && <details className="mf-fold"><summary>{t("floor.history")}</summary>
           <ol className="mf-history">{card.history.map((h, i) => <li key={i}><b>{h.name}</b><time>{h.at}</time><span>{h.text}</span></li>)}</ol></details>}
         <details className="mf-more mf-fold"><summary>{t("floor.records")}</summary>

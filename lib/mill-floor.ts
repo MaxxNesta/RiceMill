@@ -51,8 +51,11 @@ const nf = (v: number) => Math.round(v).toLocaleString("en-US");
 const ORDER = ["head", "broken", "bran", "husk"];
 const byProduct = (l: OutputLine) => !l.product?.startsWith("head");
 
-/** `takesFees`: this person may receive money. For anyone else a card is finished once the rice is given back. */
-export async function millFloor(co: string, my: boolean, seeCost: boolean, takesFees: boolean): Promise<FloorCard[]> {
+/**
+ * `takesFees`: this person may receive money. For anyone else a card is finished once the rice is given back.
+ * `seeFees`: this person may see what customers are billed and owe (sales.view); for anyone else those stay off the cards.
+ */
+export async function millFloor(co: string, my: boolean, seeCost: boolean, takesFees: boolean, seeFees: boolean): Promise<FloorCard[]> {
   const [t, free, loads, batches, loose, packs, customers, fees, rule, masters] = await Promise.all([
     getTranslations("mill"), freeSources(sql, co, my), dryingHistory(co, my), millingHistory(co, my), looseRice(sql, co, my),
     packingHistory(co, my), customerPaddy(co, my), batchFees(co), tollRule(co), millMasters(co, my),
@@ -160,6 +163,7 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
   const money = (x: Road, tins: number, out: OutputLine[], pooled = false): Pick<FloorCard, "money" | "moneyNote"> => {
     const f: BatchFees | undefined = x.b && fees.get(x.b.id);
     const feeRows: FloorRow[] = f ? FEES.map((k) => ({ k: t(`fee.line.${k}`), v: mmk(f[k]) })) : [];
+    if (!x.own && !seeFees) return { money: [], moneyNote: null };
     if (!x.own) return f ? {
       money: [...feeRows, ...(f.kept ? [{ k: t("floor.kept"), v: mmk(f.kept) }] : []), { k: t("floor.paid"), v: mmk(f.paid) }, { k: t("floor.toCollect"), v: mmk(f.due), strong: true }],
       moneyNote: null,
@@ -220,7 +224,7 @@ export async function millFloor(co: string, my: boolean, seeCost: boolean, takes
           key: b.id, nos: [b.no, b.dryNo ?? "", b.lotNo ?? ""], no: b.lotNo ?? b.no,
           amount: stage === "toPack" ? looseKg : stage === "toHandBack" ? cust!.riceDueKg : stage === "toCollect" ? cust!.feeDue : b.dryKg ?? b.kg,
           unit: stage === "toPack" ? "loose" : stage === "toHandBack" ? "owed" : stage === "toCollect" ? "fee" : "paddy",
-          due: stage === "toHandBack" && cust!.feeDue > 0 ? { mmk: cust!.feeDue, href: takesFees ? collect! : null } : null,
+          due: stage === "toHandBack" && seeFees && cust!.feeDue > 0 ? { mmk: cust!.feeDue, href: takesFees ? collect! : null } : null,
           cancel: planned ? { kind: "milling", id: b.id } : null,
           job: planned ? { do: "open", href: `/production/output?batch=${encodeURIComponent(b.no)}` }
             : left ? { do: "pack", batchId: b.id, items: left.items }

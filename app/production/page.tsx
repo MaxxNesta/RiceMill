@@ -16,7 +16,7 @@ export default async function MillFloorPage({ searchParams }: { searchParams: Pr
   const user = await requireUser();
   const co = user.companyId, my = (await getLocale()) === "my";
   const [t, cards, sizes, bags, lastBag] = await Promise.all([
-    getTranslations("mill"), millFloor(co, my, can(user, "cost.view"), can(user, "sales.post")), packSizes(co, my), emptyBags(co, my), lastBagBySize(co),
+    getTranslations("mill"), millFloor(co, my, can(user, "cost.view"), can(user, "sales.post"), can(user, "sales.view")), packSizes(co, my), emptyBags(co, my), lastBagBySize(co),
   ]);
   return (
     <MillPage>

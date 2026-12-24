@@ -5784,6 +5784,7 @@ export async function receivePaddy(x: PaddyIntake): Promise<MillResult> {
     if (!(await millPartner(co, x.supplierId, "supplier"))) return { error: tm("act.noSupplier") };
     const locationId = await millWarehouse(co);
     if (!locationId) return { error: tm("act.noWarehouse") };
+    await assertMyBranch(locationId);
     const net = x.mode === "tins" ? Math.round(x.tins * v.kgPerTin * 100) / 100 : x.gross - x.tare;
     if (net <= 0) return { error: tm("act.noWeight") };
     const rule = await paddyRule(co);
