@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { ArrowRight, Check, ChevronLeft, ChevronRight, Cog, Flame, HandCoins, Package, Printer, Truck, Wheat, X } from "lucide-react";
+import { ArrowRight, Check, ChevronLeft, ChevronRight, Cog, Flame, HandCoins, Package, Printer, Search, Truck, Wheat, X } from "lucide-react";
 import { HandBack } from "@/components/customer-board";
 import { CancelBatchButton } from "@/components/stage-forms";
 import { LoadForm, PackForm, PlanForm, UnloadForm } from "@/components/floor-forms";
@@ -26,6 +26,8 @@ const JOB_LANE: Record<FloorCard["stage"], Lane> = {
   waiting: "drying", inDryer: "drying", toPlan: "milling", toMill: "milling", inMill: "milling", toPack: "packing", toHandBack: "dispatch", toCollect: "dispatch",
 };
 const nf = (v: number) => Math.round(v).toLocaleString("en-US");
+/** For the search box: numbers typed in Burmese digits find the same card. */
+const plain = (s: string) => s.trim().toLowerCase().replace(/[၀-၉]/g, (d) => String(d.charCodeAt(0) - 0x1040));
 const REFRESH_MS = 60_000;
 
 /** The steps as a flat bar: done, current in the colour of its step (moving while it runs), not yet, skipped. */
@@ -70,6 +72,7 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
   const router = useRouter();
   const [whose, setWhose] = useState<"all" | "own" | "cus">("all");
   const [lane, setLane] = useState<Lane | "all">("all");
+  const [find, setFind] = useState("");
   /** The open card's key, or the number a job has just given its paddy. */
   const [sel, setSel] = useState<string | null>(open ?? null);
   /** What the last job saved, kept in sight until the next card or job. */
@@ -80,7 +83,13 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
   const [slide, setSlide] = useState(true);
   const list = useRef<HTMLDivElement>(null);
 
-  const mine = cards.filter((c) => whose === "all" || c.own === (whose === "own"));
+  const want = plain(find);
+  const seen = cards.filter((c) => plain([c.who, c.variety, c.no].join(" ")).includes(want));
+  // The numbers not on the card (its dryer load, its milling batch) count only when nothing on a card matches.
+  const found = !want || seen.length ? seen : cards.filter((c) => plain(c.nos.join(" ")).includes(want));
+  const mine = found.filter((c) => whose === "all" || c.own === (whose === "own"));
+  /** A search looks at every stage and at everyone's paddy; the buttons then narrow what it found. */
+  const search = (v: string) => { setFind(v); setWhose("all"); setLane("all"); };
   const shown = mine.filter((c) => lane === "all" || c.lane === lane);
   // A job moves its card to the next stage: the panel follows it even when the picked stage no longer shows it.
   const cur = sel ? cards.find((c) => c.key === sel) ?? cards.find((c) => c.nos.includes(sel)) : undefined;
@@ -109,12 +118,19 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
 
   return (
     <div className="mf">
+      <div className="mf-top">
       <div className="mf-pick" role="group" aria-label={t("floor.whose")}>
         {(["all", "own", "cus"] as const).map((k) => (
           <button key={k} type="button" aria-pressed={whose === k} onClick={() => setWhose(k)}>
-            {k === "all" ? t("floor.all") : k === "own" ? t("ownPaddy") : t("rec.cusPaddy")} <span>{cards.filter((c) => k === "all" || c.own === (k === "own")).length}</span>
+            {k === "all" ? t("floor.all") : k === "own" ? t("ownPaddy") : t("rec.cusPaddy")} <span>{found.filter((c) => k === "all" || c.own === (k === "own")).length}</span>
           </button>
         ))}
+      </div>
+      <div className="mf-find">
+        <Search size={20} aria-hidden="true" />
+        <input type="search" enterKeyHint="search" autoComplete="off" value={find} placeholder={t("floor.find")} aria-label={t("floor.find")} onChange={(e) => search(e.target.value)} />
+        {find && <button type="button" aria-label={t("floor.findClear")} onClick={() => search("")}><X size={18} aria-hidden="true" /></button>}
+      </div>
       </div>
       <div className="mf-lanes" role="group" aria-label={t("floor.lanes")}>
         {lanes.map(({ k, n, kg, live }) => (
@@ -127,13 +143,17 @@ export function MillFloor({ cards, open, ...tools }: { cards: FloorCard[]; open?
       </div>
       {said && !cur && <Said text={said} />}
       {shown.length === 0 ? (
-        <p className="mf-empty">{cards.length ? t("floor.noneHere") : t("floor.empty")}</p>
+        <div className="mf-empty">
+          <p role="status">{want && !found.length ? t("floor.notFound", { q: find.trim() }) : cards.length ? t("floor.noneHere") : t("floor.empty")}</p>
+          {/* The board holds unfinished work only. */}
+          {want && !found.length && <Link href={`/production/records?q=${encodeURIComponent(want)}`} className="ml-btn ghost">{t("floor.findRecords")}</Link>}
+        </div>
       ) : (
         <div key={`${whose}:${lane}`} className="mf-cards" ref={list}>
           {shown.map((c) => (
             <button key={c.key} type="button" data-key={c.key} className={`mf-card${c.key === moved ? " moved" : ""}`} aria-pressed={c === cur} onClick={() => open1(c.key)}>
-              <span className="mf-head"><b>{c.no}</b><Whose own={c.own} /></span>
-              <span><Amount card={c} /><span className="mf-who">{[c.who, c.variety !== c.no && c.variety].filter(Boolean).join(", ") || t("track.paddy")}</span></span>
+              <span className="mf-head"><b className={c.who ? "mf-name" : undefined}>{c.who ? <Words text={c.who} /> : c.no}</b><Whose own={c.own} /></span>
+              <span><Amount card={c} /><span className="mf-who">{[c.who && c.no, c.variety !== c.no && c.variety].filter(Boolean).join(", ") || t("track.paddy")}</span></span>
               <span className="mf-road"><Status card={c} /><Bar card={c} /></span>
               {c.due && <span className="mf-due"><HandCoins size={18} aria-hidden="true" />{t("floor.feeOwed", { v: nf(c.due.mmk) })}</span>}
               <span className="mf-next"><Pic lane={JOB_LANE[c.stage]} fee={c.stage === "toCollect"} /><b><Words text={t(`floor.job.${c.stage}`)} /></b><ArrowRight size={18} aria-hidden="true" /></span>

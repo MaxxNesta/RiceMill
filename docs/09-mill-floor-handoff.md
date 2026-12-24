@@ -38,6 +38,13 @@ merged, keep only "For the people who use it".
   the fee" opens `/receivables/receive` for that customer, which settles the
   invoice; `/finance/cash-receipt` does not. People without `sales.post` do not
   see the fee card.
+- A customer's card leads with their name, the `CUS-` number under it. One
+  search box finds a name, number or paddy type at any stage, in Burmese or
+  Latin digits; when nothing unfinished matches it offers the records.
+- The board holds unfinished work only. History is under Records: all batches
+  (finished too, newest first), intake, drying and packing, filtered by date,
+  whose paddy (own, all customers', one customer) and paddy type; packing holds
+  only the mill's own rice, so it has no customer.
 - Every purchase can be paid at once: the purchase invoice form and Receive
   paddy both take cash or another payment method, in full or in part.
 - `rm0009`: a workers' fee in the fee rule (per basket, 0 to begin with), the

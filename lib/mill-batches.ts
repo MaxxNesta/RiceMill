@@ -26,8 +26,8 @@ export type Source =
 export type DryingRow = {
   id: string; no: string; own: boolean; label: string; variety: string; kg: number; tins: number | null; kgPerTin: number;
   dryer: string; moistureIn: number; startedAt: string; endedAt: string | null; moistureOut: number | null; dryKg: number | null;
-  /** The customer lot it came from (none for the mill's own paddy). */
-  lotNo: string | null;
+  /** The customer lot it came from, and whose (none for the mill's own paddy). */
+  lotNo: string | null; customerId: string | null;
 };
 
 export type MillingRow = {
@@ -106,7 +106,7 @@ export async function dryingOnFloor(co: string, my: boolean): Promise<DryingRow[
   return rows.map((r: any) => ({
     id: r.id, no: r.batch_no, own: !r.customer, label: label(my, r), variety: variety(my, r), kg: r.kg_in, tins: r.tins,
     kgPerTin: r.kg_per_tin, dryer: r.dryer, moistureIn: r.moisture_in, startedAt: r.started_at,
-    endedAt: r.ended_at, moistureOut: r.moisture_out, dryKg: r.dry_kg, lotNo: r.lot_no,
+    endedAt: r.ended_at, moistureOut: r.moisture_out, dryKg: r.dry_kg, lotNo: r.lot_no, customerId: r.customer_id,
   }));
 }
 
@@ -148,6 +148,9 @@ export async function nextBatchNo(q: Q, co: string, kind: "DRY" | "MIL" | "FG", 
 
 /** Now on the mill's clock, as a datetime-local input wants it. */
 export const localNow = () => new Date().toLocaleString("sv-SE", { timeZone: DISPLAY_TZ }).slice(0, 16).replace(" ", "T");
+/** A record's day (and time) as the number DataTable sorts by and its date filter reads; 0 when it has none. */
+export const dateSort = (s: string | null) => (s ? Date.parse(`${s.replace(" ", "T")}${s.length > 10 ? ":00Z" : "T00:00:00Z"}`) : 0);
+
 /** The last n days at the mill, oldest first, today last (YYYY-MM-DD). */
 export const lastDays = (n: number) => {
   const today = Date.parse(`${localNow().slice(0, 10)}T00:00:00Z`);
@@ -270,7 +273,7 @@ export async function dryingHistory(co: string, my: boolean): Promise<DryingReco
   return rows.map((r): DryingRecord => ({
     id: r.id, no: r.batch_no, own: !r.customer, label: label(my, r), variety: variety(my, r), kg: r.kg_in, tins: r.tins,
     kgPerTin: r.kg_per_tin, dryer: r.dryer, moistureIn: r.moisture_in, startedAt: r.started_at, endedAt: r.ended_at,
-    moistureOut: r.moisture_out, dryKg: r.dry_kg, fuelKg: r.fuel_kg, millNo: r.mill_no, lotNo: r.lot_no,
+    moistureOut: r.moisture_out, dryKg: r.dry_kg, fuelKg: r.fuel_kg, millNo: r.mill_no, lotNo: r.lot_no, customerId: r.customer_id,
     status: r.cancelled ? "cancelled" : r.mill_no ? (r.milled ? "milled" : "milling") : r.dry_kg ? "dried" : "drying",
   }));
 }
@@ -306,22 +309,23 @@ export async function millingHistory(co: string, my: boolean, no?: string): Prom
 }
 
 export type PackingRecord = {
-  id: string; no: string; date: string; batchNo: string; product: string; size: string; sizeKg: number; bags: number;
+  id: string; no: string; date: string; batchNo: string; product: string; variety: string; size: string; sizeKg: number; bags: number;
   bag: string | null; docId: string | null; docNo: string | null;
 };
 
 /** Every packing lot. */
 export async function packingHistory(co: string, my: boolean, batchId?: string): Promise<PackingRecord[]> {
   const rows = await sql`
-    select pl.id, pl.lot_no, to_char(pl.packed_on, 'YYYY-MM-DD') as date, b.batch_no, i.name, i.name_my,
+    select pl.id, pl.lot_no, to_char(pl.packed_on, 'YYYY-MM-DD') as date, b.batch_no, i.name, i.name_my, v.name as paddy, v.name_my as paddy_my,
            u.name as size, u.name_my as size_my, u.ref_qty::float as size_kg, pl.bags, e.name as bag, e.name_my as bag_my,
            pl.document_id, d.doc_no
       from packing_lot pl join milling_batch b on b.id = pl.milling_batch_id join item i on i.id = pl.item_id
+      left join item v on v.id = b.item_id
       join uom u on u.id = pl.bag_uom_id left join item e on e.id = pl.bag_item_id left join document d on d.id = pl.document_id
      where pl.company_id = ${co} ${batchId ? sql`and pl.milling_batch_id = ${batchId}` : sql``}
      order by pl.created_at desc`;
   return rows.map((r) => ({
-    id: r.id, no: r.lot_no, date: r.date, batchNo: r.batch_no, product: my && r.name_my ? r.name_my : r.name,
+    id: r.id, no: r.lot_no, date: r.date, batchNo: r.batch_no, product: my && r.name_my ? r.name_my : r.name, variety: r.paddy ? variety(my, { name: r.paddy, name_my: r.paddy_my }) : "",
     size: my && r.size_my ? r.size_my : r.size, sizeKg: r.size_kg, bags: r.bags,
     bag: r.bag ? (my && r.bag_my ? r.bag_my : r.bag) : null, docId: r.document_id, docNo: r.doc_no,
   }));

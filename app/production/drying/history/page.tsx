@@ -1,8 +1,8 @@
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth";
-import { dryingHistory, lastDays } from "@/lib/mill-batches";
-import { MillRecords, Gauge, Hint } from "@/components/production-bits";
+import { dryingHistory, dateSort, lastDays } from "@/lib/mill-batches";
+import { MillRecords, Gauge, Hint, whoseFilter, varietyFilter } from "@/components/production-bits";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { KpiBoard } from "@/components/kpi-board";
 
@@ -80,8 +80,8 @@ export default async function DryingHistory({ searchParams }: { searchParams: Pr
     return {
       key: d.id,
       searchText: `${d.no} ${source} ${d.dryer} ${d.millNo ?? ""}`.toLowerCase(),
-      facet: { status: d.status, dryer: d.dryer },
-      sort: { no: d.no, start: d.startedAt, kg: d.kg },
+      facet: { status: d.status, dryer: d.dryer, whose: d.customerId ?? "own", variety: d.variety },
+      sort: { no: d.no, start: dateSort(d.startedAt), kg: d.kg },
       csv: { no: d.no, start: d.startedAt, end: d.endedAt ?? "", source, dryer: d.dryer, kg: d.kg,
              moisture: `${d.moistureIn}${d.moistureOut != null ? ` > ${d.moistureOut}` : ""}`, dry: d.dryKg ?? "",
              shrink: shrink?.toFixed(1) ?? "", fuel: d.fuelKg ?? "", status: t(`rec.st.${d.status}`), mill: d.millNo ?? "" },
@@ -113,9 +113,10 @@ export default async function DryingHistory({ searchParams }: { searchParams: Pr
       {rows.length === 0 ? (
         <div className="fa-empty"><strong>{t("rec.none")}</strong><span>{t("rec.dryingEmpty")}</span></div>
       ) : (
-        <DataTable rows={data} storageKey="mill-drying" csvFilename="drying.csv" searchPlaceholder={t("rec.search")}
+        <DataTable rows={data} storageKey="mill-drying" dateKey="start" csvFilename="drying.csv" searchPlaceholder={t("rec.search")}
           defaultSort={{ key: "start", dir: "desc" }} initialQuery={query}
           filters={[
+            whoseFilter(t, rows.map((d) => ({ customerId: d.customerId, customer: d.label.slice(0, d.label.lastIndexOf(", ")) }))), varietyFilter(t, rows),
             { key: "status", allLabel: t("rec.allStatus"), label: t("rec.status"),
               options: (["drying", "dried", "milling", "milled", "cancelled"] as const).map((s) => ({ value: s, label: t(`rec.st.${s}`) })) },
             { key: "dryer", allLabel: t("rec.allDryers"), label: t("dr.unit"),

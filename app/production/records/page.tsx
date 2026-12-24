@@ -2,10 +2,10 @@ import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { millingHistory, packingHistory, looseRice, freeSources, dryingOnFloor, lastDays, RECOVERY_TARGET } from "@/lib/mill-batches";
+import { millingHistory, packingHistory, looseRice, freeSources, dryingOnFloor, lastDays, dateSort, RECOVERY_TARGET } from "@/lib/mill-batches";
 import { customerPaddy } from "@/lib/paddy";
 import { namedDays } from "@/lib/factory";
-import { MillRecords, Gauge, Hint } from "@/components/production-bits";
+import { MillRecords, Gauge, Hint, whoseFilter, varietyFilter } from "@/components/production-bits";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { KpiBoard } from "@/components/kpi-board";
 import { LineChart } from "@/components/mill-chart";
@@ -22,7 +22,7 @@ const OPEN = ["waiting", "inDryer", "toPlan", "toMill", "toPack", "toHandBack"] 
 type StageKey = (typeof OPEN)[number] | "done" | "cancelled";
 type Seg = { step: string; state: "done" | "skip" | "now" | ""; href?: string; ref?: string };
 type Row = {
-  key: string; no: string; href: string; date: string; own: boolean; who: string; source: React.ReactNode; sourceText: string;
+  key: string; no: string; href: string; date: string; own: boolean; who: string; customerId: string | null; variety: string; source: React.ReactNode; sourceText: string;
   stage: StageKey; segs: Seg[]; paddyKg: number; tins: number | null; line: string | null;
   pill: { tone: string; text: string }; riceKg: number | null; yieldPct: number | null; packedKg: number;
   doc: { id: string; no: string } | null;
@@ -60,7 +60,7 @@ export default async function MillRecordsPage({ searchParams }: { searchParams: 
       const kg = s.own ? s.freeKg : s.freeTins * s.kgPerTin;
       const weigh = s.own ? q("/production/intake/history", s.variety) : q("/production/intake/history", s.lotNo);
       return {
-        key: s.own ? `own:${s.itemId}` : `lot:${s.lotId}`, no: s.own ? s.variety : s.lotNo, href: weigh, date: "", own: s.own, who: s.own ? t("ownPaddy") : s.customer,
+        key: s.own ? `own:${s.itemId}` : `lot:${s.lotId}`, no: s.own ? s.variety : s.lotNo, href: weigh, date: "", own: s.own, who: s.own ? t("ownPaddy") : s.customer, customerId: s.own ? null : s.customerId, variety: s.variety,
         source: s.own ? t("ownPaddy") : `${s.customer}, ${s.variety}`, sourceText: s.own ? t("ownPaddy") : `${s.customer} ${s.variety}`,
         stage: "waiting", segs: road(s.own, 1, { weigh, drying: "/production/drying" }, { weigh: s.own ? s.variety : s.lotNo }),
         paddyKg: kg, tins: s.own ? null : s.freeTins, line: null, pill: { tone: "due", text: t("fx.inStore") },
@@ -71,7 +71,7 @@ export default async function MillRecordsPage({ searchParams }: { searchParams: 
     ...floor.map((d): Row => {
       const at = d.dryKg ? 2 : 1, weigh = intakeOf(d.own, d.variety, d.lotNo), dry = q("/production/drying/history", d.no);
       return {
-        key: d.id, no: d.no, href: dry, date: d.startedAt, own: d.own, who: d.own ? t("ownPaddy") : customerOf(d.label),
+        key: d.id, no: d.no, href: dry, date: d.startedAt, own: d.own, who: d.own ? t("ownPaddy") : customerOf(d.label), customerId: d.customerId, variety: d.variety,
         source: d.own ? `${d.variety}, ${t("ownPaddy")}` : lotLink(customerOf(d.label), d.lotNo, d.variety), sourceText: `${d.label} ${d.variety}`,
         stage: d.dryKg ? "toPlan" : "inDryer",
         segs: road(d.own, at, { weigh, drying: dry, milling: "/production/new" }, { weigh: d.own ? d.variety : d.lotNo ?? "", drying: d.no }),
@@ -87,7 +87,7 @@ export default async function MillRecordsPage({ searchParams }: { searchParams: 
         : (owedTo.get(customerOf(b.label)) ?? 0) > 0 ? "toHandBack" : "done";
       const at = { cancelled: -1, toMill: 2, toPack: 3, toHandBack: 3, done: steps(b.own).length }[stage as "toMill"];
       return {
-        key: b.id, no: b.no, href: page, date: b.startsAt, own: b.own, who: b.own ? t("ownPaddy") : customerOf(b.label),
+        key: b.id, no: b.no, href: page, date: b.startsAt, own: b.own, who: b.own ? t("ownPaddy") : customerOf(b.label), customerId: b.customerId, variety: b.variety,
         source: b.own ? <>{b.variety}, {t("ownPaddy")}</> : lotLink(customerOf(b.label), b.lotNo, b.variety),
         sourceText: `${b.label} ${b.variety} ${b.dryNo ?? ""} ${b.operator}`,
         stage, segs: road(b.own, at, {
@@ -190,8 +190,8 @@ export default async function MillRecordsPage({ searchParams }: { searchParams: 
     return {
       key: r.key,
       searchText: `${r.no} ${r.sourceText} ${r.doc?.no ?? ""} ${stageText}`.toLowerCase(),
-      facet: { progress: r.stage === "done" ? "done" : r.stage === "cancelled" ? "cancelled" : "open", stage: r.stage, whose: r.own ? "own" : "cus" },
-      sort: { no: r.no, date: r.date, paddy: r.paddyKg, rice: r.riceKg ?? -1, stage: OPEN.indexOf(r.stage as (typeof OPEN)[number]) },
+      facet: { progress: r.stage === "done" ? "done" : r.stage === "cancelled" ? "cancelled" : "open", stage: r.stage, whose: r.customerId ?? "own", variety: r.variety },
+      sort: { no: r.no, date: dateSort(r.date), paddy: r.paddyKg, rice: r.riceKg ?? -1, stage: OPEN.indexOf(r.stage as (typeof OPEN)[number]) },
       csv: { no: r.no, date: r.date, source: r.sourceText, stage: stageText, paddy: Math.round(r.paddyKg), line: r.line ?? "", status: r.pill.text,
              rice: r.riceKg ?? "", yield: r.yieldPct?.toFixed(1) ?? "", packed: r.packedKg || "", doc: r.doc?.no ?? "" },
       node: (
@@ -232,15 +232,15 @@ export default async function MillRecordsPage({ searchParams }: { searchParams: 
       {rows.length === 0 ? (
         <div className="fa-empty"><strong>{t("rec.none")}</strong><span>{t("rec.millEmpty")}</span></div>
       ) : (
-        <DataTable rows={data} storageKey="mill-batches" csvFilename="mill-batches.csv" searchPlaceholder={t("rec.search")} defaultHidden={["line", "yield"]}
-          defaultSort={{ key: "stage", dir: "asc" }} initialFilters={onlyStage ? { stage: onlyStage } : query ? {} : { progress: "open" }} initialQuery={query}
+        <DataTable rows={data} storageKey="mill-batches" dateKey="date" csvFilename="mill-batches.csv" searchPlaceholder={t("rec.search")} defaultHidden={["line", "yield"]}
+          // Finished work too, newest first: the unfinished alone is on the mill floor.
+          defaultSort={{ key: "date", dir: "desc" }} initialFilters={onlyStage ? { stage: onlyStage } : {}} initialQuery={query}
           filters={[
             { key: "progress", allLabel: t("stg.all"), label: t("stg.progress"),
               options: [{ value: "open", label: t("stg.open") }, { value: "done", label: t("stg.done") }, { value: "cancelled", label: t("stg.cancelled") }] },
-            { key: "stage", allLabel: t("stg.allSteps"), label: t("stg.stage"),
+            { key: "stage", allLabel: t("stg.allSteps"), label: t("stg.stage"), more: true,
               options: [...OPEN, "done", "cancelled"].map((s) => ({ value: s, label: t(`stg.${s}`) })) },
-            { key: "whose", allLabel: t("rec.allWhose"), label: t("rec.whose"),
-              options: [{ value: "own", label: t("ownPaddy") }, { value: "cus", label: t("rec.cusPaddy") }] },
+            whoseFilter(t, rows.map((r) => ({ customerId: r.customerId, customer: r.who }))), varietyFilter(t, rows),
           ]}
           columns={[
             { key: "no", label: t("rec.no"), sortable: true }, { key: "date", label: t("rec.date"), sortable: true },

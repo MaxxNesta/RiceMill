@@ -498,7 +498,7 @@ export function DataTable({
         <div className="dt-chips">
           {active.map((f) => (
             <span key={f.key} className="dt-chip">
-              {f.label ?? f.allLabel}: {picked[f.key].split(f.multi ? "," : " ")
+              {f.label ?? f.allLabel}: {f.options.find((o) => o.value === picked[f.key])?.label ?? picked[f.key].split(f.multi ? "," : " ")
                 .map((v) => f.options.find((o) => o.value === v)?.label ?? v).join(", ")}
               <button type="button" aria-label={dt("removeFilter")} onClick={() => setFilter(f.key, "")}>
                 <X size={12} aria-hidden="true" />

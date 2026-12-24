@@ -2,9 +2,9 @@ import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
-import { packingHistory, looseRice, lastDays } from "@/lib/mill-batches";
+import { packingHistory, looseRice, dateSort, lastDays } from "@/lib/mill-batches";
 import { namedDays } from "@/lib/factory";
-import { MillRecords, Gauge, Hint } from "@/components/production-bits";
+import { MillRecords, Gauge, Hint, varietyFilter } from "@/components/production-bits";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { KpiBoard } from "@/components/kpi-board";
 import { DayBars } from "@/components/day-bars";
@@ -64,9 +64,9 @@ export default async function PackingHistory({ searchParams }: { searchParams: P
 
   const data: DataRow[] = rows.map((p) => ({
     key: p.id,
-    searchText: `${p.no} ${p.batchNo} ${p.product} ${p.size} ${p.docNo ?? ""}`.toLowerCase(),
-    facet: { size: p.size, posted: p.docId ? "yes" : "no" },
-    sort: { no: p.no, date: p.date, kg: p.bags * p.sizeKg },
+    searchText: `${p.no} ${p.batchNo} ${p.product} ${p.variety} ${p.size} ${p.docNo ?? ""}`.toLowerCase(),
+    facet: { variety: p.variety, size: p.size, posted: p.docId ? "yes" : "no" },
+    sort: { no: p.no, date: dateSort(p.date), kg: p.bags * p.sizeKg },
     csv: { no: p.no, date: p.date, batch: p.batchNo, product: p.product, size: p.size, bags: p.bags, kg: p.bags * p.sizeKg,
            bag: p.bag ?? "", doc: p.docNo ?? "" },
     node: (
@@ -91,9 +91,10 @@ export default async function PackingHistory({ searchParams }: { searchParams: P
       {rows.length === 0 ? (
         <div className="fa-empty"><strong>{t("rec.none")}</strong><span>{t("rec.packingEmpty")}</span></div>
       ) : (
-        <DataTable rows={data} storageKey="mill-packing" csvFilename="packing.csv" searchPlaceholder={t("rec.search")}
+        <DataTable rows={data} storageKey="mill-packing" dateKey="date" csvFilename="packing.csv" searchPlaceholder={t("rec.search")}
           defaultSort={{ key: "date", dir: "desc" }} initialQuery={query}
           filters={[
+            varietyFilter(t, rows),
             { key: "size", allLabel: t("rec.allSizes"), label: t("pk.size"), options: sizes.map((s) => ({ value: s.size, label: s.size })) },
             { key: "posted", allLabel: t("rx.allPosted"), label: t("rec.doc"),
               options: [{ value: "yes", label: t("rx.posted") }, { value: "no", label: t("rx.recordOnly") }] },

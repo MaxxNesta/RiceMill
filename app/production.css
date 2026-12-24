@@ -1583,3 +1583,17 @@ body:has(.fx)::before {
 .ml .mf-due { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 15px; font-weight: 600; }
 .ml .mf-due svg { flex: none; }
 .ml .mf-due > .ml-btn { flex: 1 1 100%; text-decoration: none; }
+/* Names and search (owner, 2026-12-24): a customer's name leads their card, and one box finds it. */
+.ml .mf-card .mf-head > .mf-name { font-size: 19px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+.ml .mf-card .mf-head:has(> .mf-name) { align-items: flex-start; }
+.ml .mf-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
+.ml .mf-find { position: relative; flex: 0 1 380px; min-width: 260px; }
+.ml .mf-find > svg { position: absolute; left: 16px; top: 50%; translate: 0 -50%; pointer-events: none; }
+.ml .mf-find input { width: 100%; height: 52px; margin: 0; padding: 0 56px 0 48px; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
+.ml .mf-find input::-webkit-search-cancel-button { display: none; }
+.ml .mf-find button { position: absolute; right: 0; top: 0; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 12px; background: none; }
+.ml .mf-empty > p { margin: 0; }
+.ml .mf-empty > .ml-btn { margin-top: 18px; text-decoration: none; }
+@media (max-width: 760px) { .ml .mf-find { flex: 1 1 100%; } }
+/* An input does not take the page's typeface by itself; Arial sets Burmese letter by letter. */
+.ml input { font-family: inherit; }
