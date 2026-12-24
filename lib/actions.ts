@@ -5931,7 +5931,7 @@ export async function chargeTollFee(x: { key: string; batchId: string; out: Mill
       const [b] = await tx`
         select b.batch_no, b.lot_id, b.tins::float as tins, (b.tins * l.kg / l.tins)::float as kg, d.dry_kg::float as dry_kg,
                -- Dried, and not already billed for it on a drying bill of its own (rm0012).
-               (b.drying_batch_id is not null and not exists (select 1 from drying_batch dd join document df on df.id = dd.fee_document_id and df.reversed_by_document_id is null where dd.id = b.drying_batch_id)) as dried, l.lot_no, l.customer_id
+               (b.drying_batch_id is not null and not exists (select 1 from drying_batch dd join document df on df.id = fn_current_document(dd.fee_document_id) and df.reversed_by_document_id is null where dd.id = b.drying_batch_id)) as dried, l.lot_no, l.customer_id
           from milling_batch b join customer_paddy_lot l on l.id = b.lot_id left join drying_batch d on d.id = b.drying_batch_id
          where b.id = ${x.batchId} and b.company_id = ${co} and b.closed_at is null and b.cancelled_at is null
            for update of b, l`;
@@ -6258,11 +6258,11 @@ export async function cancelMillBatch(x: { kind: "drying" | "milling"; id: strin
       : await sql`update drying_batch d set cancelled_at = now()
                    where d.id = ${x.id} and d.company_id = ${co} and d.cancelled_at is null
                      and not exists (select 1 from milling_batch m where m.drying_batch_id = d.id and m.cancelled_at is null)
-                     and not exists (select 1 from document f where f.id = d.fee_document_id and f.reversed_by_document_id is null)
+                     and not exists (select 1 from document f where f.id = fn_current_document(d.fee_document_id) and f.reversed_by_document_id is null)
                  returning batch_no`;
     if (!rows.length && x.kind === "drying") {
       // A load whose drying bill stands is not cancelled behind it: the bill is voided first.
-      const [billed] = await sql`select f.doc_no from drying_batch d join document f on f.id = d.fee_document_id and f.reversed_by_document_id is null
+      const [billed] = await sql`select f.doc_no from drying_batch d join document f on f.id = fn_current_document(d.fee_document_id) and f.reversed_by_document_id is null
                                   where d.id = ${x.id} and d.company_id = ${co} and d.cancelled_at is null`;
       if (billed) return { error: tm("act.dryBilled", { no: billed.doc_no }) };
     }

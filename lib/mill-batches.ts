@@ -119,7 +119,7 @@ export async function openMilling(co: string, my: boolean): Promise<MillingRow[]
   const rows = await sql`
     select b.id, b.batch_no, b.item_id, b.line, b.shift, b.operator,
            to_char(b.starts_at at time zone ${DISPLAY_TZ}, 'YYYY-MM-DD HH24:MI') as starts_at, d.batch_no as dry_no, d.dry_kg::float as dry_kg,
-           exists (select 1 from document f where f.id = d.fee_document_id and f.reversed_by_document_id is null) as dry_billed, ${SOURCE_COLS}
+           exists (select 1 from document f where f.id = fn_current_document(d.fee_document_id) and f.reversed_by_document_id is null) as dry_billed, ${SOURCE_COLS}
       from milling_batch b ${SOURCE(co)}
       left join drying_batch d on d.id = b.drying_batch_id
      where b.company_id = ${co} and b.cancelled_at is null and b.closed_at is null
@@ -325,7 +325,7 @@ export async function millingHistory(co: string, my: boolean, no?: string): Prom
   const rows = await sql`
     select b.id, b.batch_no, b.line, b.shift, b.operator, ${day(sql`b.starts_at`)} as starts_at, ${day(sql`b.closed_at`)} as closed_at,
            b.cancelled_at is not null as cancelled, d.batch_no as dry_no, d.dry_kg::float as dry_kg,
-           exists (select 1 from document f where f.id = d.fee_document_id and f.reversed_by_document_id is null) as dry_billed,
+           exists (select 1 from document f where f.id = fn_current_document(d.fee_document_id) and f.reversed_by_document_id is null) as dry_billed,
            b.document_id as doc_id, doc.doc_no,
            coalesce((select sum(l.base_qty) from document_line l join item i on i.id = l.item_id
                       join item_group g on g.id = i.item_group_id and g.code = 'RC'
@@ -431,11 +431,11 @@ export async function farmerSales(co: string): Promise<Map<string, { paid: numbe
 
 export type Bill = { amount: number; paid: number; due: number; id: string; no: string };
 
-/** Each farmer's dryer load billed for drying on its own (rm0012), by its number (DRY-…). A voided bill counts for nothing. */
+/** Each farmer's dryer load billed for drying on its own (rm0012), by its number (DRY-…). A voided bill counts for nothing; an amended one is read at its latest version. */
 export async function dryBills(co: string): Promise<Map<string, Bill>> {
   const rows = await sql`
     select d.batch_no, f.id, f.doc_no, (s.paid + greatest(s.outstanding, 0))::float as amount, s.paid::float as paid, greatest(s.outstanding, 0)::float as due
-      from drying_batch d join document f on f.id = d.fee_document_id and f.reversed_by_document_id is null
+      from drying_batch d join document f on f.id = fn_current_document(d.fee_document_id) and f.reversed_by_document_id is null
       join v_invoice_status s on s.document_id = f.id
      where d.company_id = ${co}`;
   return new Map(rows.map((r) => [r.batch_no as string, { amount: r.amount, paid: r.paid, due: r.due, id: r.id, no: r.doc_no }]));

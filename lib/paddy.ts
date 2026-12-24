@@ -145,10 +145,10 @@ export async function customerPaddy(co: string, my: boolean): Promise<CustomerPa
             left join document k on k.id = m.kept_document_id
            where m.company_id = ${co} group by l.customer_id
           union all
-          -- drying bills of their own (rm0012)
+          -- drying bills of their own (rm0012), at their latest version
           select l.customer_id, coalesce(sum(s.outstanding), 0), coalesce(sum(s.paid), 0)
             from drying_batch d join customer_paddy_lot l on l.id = d.lot_id
-            join document f on f.id = d.fee_document_id and f.reversed_by_document_id is null
+            join document f on f.id = fn_current_document(d.fee_document_id) and f.reversed_by_document_id is null
             join v_invoice_status s on s.document_id = f.id
            where d.company_id = ${co} group by l.customer_id
         ) x group by customer_id`,
