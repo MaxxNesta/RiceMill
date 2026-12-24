@@ -1278,13 +1278,8 @@ body:has(.fx)::before {
 
 /* The mill floor (/production, components/mill-floor.tsx; owner, 2026-12-23): cards by stage
    under the filters, the picked one's details in a panel over them. One colour a stage; it moves
-   only where a dryer or a line is running. */
+   only where a dryer or a line is running. The colours are in the last section. */
 .ml .mf { display: grid; gap: 16px; font-variant-numeric: tabular-nums; }
-.ml :is(.l-intake) { --lc: #2F6FDE; --lt: light-dark(#E0EAFB, #1B2B47); --lx: light-dark(#1B4C9E, #A9C6FA); }
-.ml :is(.l-drying) { --lc: #F2B705; --lt: light-dark(#FFF1BF, #3D3210); --lx: light-dark(#6B4E00, #F7D667); }
-.ml :is(.l-milling) { --lc: #2E9E4F; --lt: light-dark(#DDF1E2, #17351F); --lx: light-dark(#17602A, #8FD9A4); }
-.ml :is(.l-packing) { --lc: #7C4DD6; --lt: light-dark(#EBE2FA, #2D2145); --lx: light-dark(#5A2FB0, #C9B0F7); }
-.ml :is(.l-dispatch) { --lc: #D23B76; --lt: light-dark(#FBDFE9, #431B2B); --lx: light-dark(#9A1E50, #F5A3C1); }
 .ml .mf button { font: inherit; color: inherit; cursor: pointer; }
 .ml .mf-pick { display: flex; justify-self: start; max-width: 100%; gap: 4px; padding: 4px; border-radius: 12px; background: var(--line-soft); }
 .ml .mf-pick button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px; background: none; font-weight: 600; white-space: nowrap; }
@@ -1598,6 +1593,76 @@ body:has(.fx)::before {
 @media (max-width: 760px) { .ml .mf-find { flex: 1 1 100%; } }
 /* An input does not take the page's typeface by itself; Arial sets Burmese letter by letter. */
 .ml input { font-family: inherit; }
-/* Each stage's box in its light colour (owner, 2026-12-24); the picked one stays dark. */
-.ml .mf-lanes button[class]:not([aria-pressed="true"]) { background: var(--lt); border-color: var(--lt); --muted: var(--ink); }
-.ml .mf-lanes button[class]:not([aria-pressed="true"]):hover { border-color: var(--lc); }
+
+/* ------------------------------------------------------------------------
+   Soft look (owner, 2026-12-24, after a design they sent): a green to cream
+   ground, white rounded parts without lines, pastel stages, a thick bar. A
+   colour always means the stage, so a stage's main button has it too; text
+   stays dark, never grey and thin. The factory view keeps its own look. */
+.ml:is(.l-intake), .ml .l-intake { --lc: #7A9BEA; --on-lc: #1D1D1F; --lt: light-dark(#E1E9FC, #1F2C4B); --lx: light-dark(#28488F, #B4C8FA); }
+.ml:is(.l-drying), .ml .l-drying { --lc: #EDBE6E; --on-lc: #1D1D1F; --lt: light-dark(#FBEBCB, #40300F); --lx: light-dark(#6E4A08, #F5D596); }
+.ml:is(.l-milling), .ml .l-milling { --lc: #8FD79A; --on-lc: #1D1D1F; --lt: light-dark(#DDF3DF, #1B3A22); --lx: light-dark(#1D6330, #A9E5B3); }
+.ml:is(.l-packing), .ml .l-packing { --lc: #B08AF3; --on-lc: #1D1D1F; --lt: light-dark(#ECE0FD, #33234F); --lx: light-dark(#5A25A8, #D3BDFA); }
+.ml:is(.l-dispatch), .ml .l-dispatch { --lc: #EE8FA9; --on-lc: #1D1D1F; --lt: light-dark(#FCE1E8, #47202C); --lx: light-dark(#96244A, #F7B6C8); }
+.main.main:has(.ml) { background: linear-gradient(135deg, light-dark(#E3ECE2, #141A16), light-dark(#EEEEE2, #171814) 50%, light-dark(#F5ECD6, #1D1911)) fixed; }
+.ml { --soft: light-dark(#F0F1EB, #2A2B27); --field-r: 14px; }
+.ml :is(.card, .mcard, .ml-one, .pk, .mf-card, .mf-lanes button) { border: 0; border-radius: 24px; background: light-dark(#FFF, #20211E); }
+.ml :is(.pk-tiles, .pk-panel) { border: 0; border-radius: 24px; background: none; }
+.ml .ml-one > .mcard { border-radius: 0; background: none; }
+.ml .ml-btn { padding-inline: 1.3rem; border-radius: 99px; }
+.ml .ml-btn.ghost { background: light-dark(#FFFFFF90, #FFFFFF0D); }
+.ml :is(.ml-choice, .ml-pick) label { border-radius: 16px; }
+.ml :is(.ml-subtabs, .ml-unit-pick, .mf-pick) { border-radius: 99px; background: light-dark(#FFFFFFA0, #FFFFFF12); }
+.ml :is(.ml-subtabs a, .ml-unit-pick button, .mf-pick button) { border-radius: 99px; }
+.ml .ml-unit-pick { background: var(--soft); }
+.ml .ml-posts { border-radius: 20px; background: light-dark(#FFFFFF90, #FFFFFF0D); }
+/* The stage's own button. */
+.ml :is(.mf-go, [type="submit"].ml-btn), .ml [type="submit"].ml-btn:disabled { background: var(--lc, var(--brand)); border-color: transparent; color: var(--on-lc, var(--brand-fg)) !important; }
+.ml [type="submit"].ml-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--lc, var(--brand)) 88%, #000); }
+/* The board. */
+.ml .mf-card { box-shadow: 0 1px 2px rgb(90 85 48 / .08); }
+.ml .mf-card:hover { box-shadow: 0 0 0 1.5px var(--ink); }
+.ml .mf-card[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.ml .mf-pick button[aria-pressed="true"] { box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.ml .mf-find input { border: 0; border-radius: 99px; background: light-dark(#FFF, #20211E); }
+.ml .mf-find button { border-radius: 99px; }
+.ml .mf-lanes button[aria-pressed="true"] { background: var(--ink); }
+.ml .mf-lanes button:not([aria-pressed="true"]):hover { box-shadow: 0 0 0 1.5px var(--ink); }
+.ml .mf-lanes .mf-pic, .ml .mf-lanes button[aria-pressed="true"] .mf-pic { width: 44px; height: 44px; border-radius: 50%; background: var(--lt); color: var(--lx); }
+.ml .mf-whose { border-radius: 99px; padding-inline: 12px; }
+.ml .mf-card .mf-amount b { font-size: 32px; font-weight: 600; }
+.ml .mf-bar { gap: 5px; }
+.ml .mf-bar i { height: 26px; border-radius: 8px; }
+.ml .mf-steps i { height: 30px; border-radius: 9px; }
+.ml :is(.mf-bar, .mf-steps) i.now { border-width: 3px; background: light-dark(#FFF, #20211E); }
+.ml :is(.mf-bar, .mf-steps) i.now.run { background: var(--lc); }
+.ml :is(.mf-bar, .mf-steps) i.next { background: repeating-linear-gradient(135deg, light-dark(#C9CED6, #55574F) 0 1.5px, light-dark(#F4F5F2, #2A2B27) 1.5px 6px); }
+.ml :is(.mf-bar, .mf-steps) i.skip { background: none; border: 2px dashed light-dark(#85877F, #8F9188); }
+.ml .mf-next { padding-inline: 20px; border-radius: 99px; background: var(--soft); }
+.ml .mf-empty { border-radius: 24px; }
+/* The panel. */
+.ml .mf-panel { border: 0; border-radius: 24px; background: linear-gradient(135deg, light-dark(#E8EFE6, #1A211C), light-dark(#F5EEDC, #231F16)); }
+.ml .mf-panel-top { background: light-dark(#EAF0E7F2, #1B211CF2); border-color: transparent; }
+.ml .mf .mf-go { border-radius: 99px; padding-inline: 20px; }
+.ml .mf .mf-go[aria-expanded="true"] { background: none; color: var(--ink) !important; }
+.ml .mf-panel-body > section, .ml .mf-folds, .ml .mf-job :is(.ml-floor-form, .ml-handback) { padding: 20px; border-radius: 24px; background: light-dark(#FFFFFFD9, #FFFFFF0D); }
+.ml .mf-folds { padding-block: 4px; }
+.ml .mf-folds > .mf-fold:first-child { border-top: 0; }
+.ml .mf-said { border-radius: 20px; }
+.ml .mf-job .ml-btn.ghost { border-color: transparent; background: light-dark(#FFF, #2A2B27); }
+.ml .ml-floor-form .ml-btn.ghost, .ml .mf-job .ml-handback .ml-btn.ghost { background: var(--soft); }
+.ml :is(.mf-choice button, .mf-count button) { border-radius: 16px; }
+/* Records: the same colours, small. */
+.ml .ml-stg-bar { gap: 3px; }
+.ml .ml-stg-bar i { box-sizing: border-box; width: 18px; height: 10px; border-radius: 4px; }
+.ml .ml-stg-bar i.done { background: var(--lc); }
+.ml .ml-stg-bar i.skip { background: none; border: 1.5px dashed light-dark(#85877F, #8F9188); }
+.ml .ml-stg-bar i.now { background: none; box-shadow: inset 0 0 0 2px var(--lx); }
+.ml .ml-track li.done .ml-track-dot { background: var(--lc); }
+@media (max-width: 760px) {
+  .ml .mf-panel { border-radius: 0; }
+  .ml .mf-lanes button { border-radius: 20px; }
+  .ml .mf-lanes .mf-pic, .ml .mf-lanes button[aria-pressed="true"] .mf-pic { width: 40px; height: 40px; }
+}
+/* Three figures side by side on a tablet leave no room beside the words. */
+@media (min-width: 761px) and (max-width: 1000px) { .ml .ml-stat .ml-gauge { position: static; } }

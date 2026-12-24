@@ -4,6 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { millingHistory, packingHistory, looseRice, freeSources, dryingOnFloor, lastDays, dateSort, RECOVERY_TARGET } from "@/lib/mill-batches";
 import { customerPaddy } from "@/lib/paddy";
+import { STEP_LANE } from "@/lib/mill-lanes";
 import { namedDays } from "@/lib/factory";
 import { MillRecords, Gauge, Hint, whoseFilter, varietyFilter } from "@/components/production-bits";
 import { DataTable, type DataRow } from "@/components/data-table";
@@ -205,8 +206,8 @@ export default async function MillRecordsPage({ searchParams }: { searchParams: 
                 {r.segs.map((s) => {
                   const label = `${stepName(s.step)}${s.ref ? `: ${s.ref}` : ""}`;
                   return s.href
-                    ? <Link key={s.step} href={s.href} title={label} aria-label={label}><i className={s.state} /></Link>
-                    : <span key={s.step} title={stepName(s.step)}><i className={s.state} /></span>;
+                    ? <Link key={s.step} href={s.href} title={label} aria-label={label}><i className={`${s.state} l-${STEP_LANE[s.step]}`} /></Link>
+                    : <span key={s.step} title={stepName(s.step)}><i className={`${s.state} l-${STEP_LANE[s.step]}`} /></span>;
                 })}
               </span>
               {stageText}

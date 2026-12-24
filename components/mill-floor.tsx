@@ -9,10 +9,9 @@ import { HandBack } from "@/components/customer-board";
 import { CancelBatchButton } from "@/components/stage-forms";
 import { LoadForm, PackForm, PlanForm, UnloadForm } from "@/components/floor-forms";
 import type { EmptyBag, PackSize } from "@/lib/mill-batches";
-import type { FloorCard, FloorRow, Lane } from "@/lib/mill-floor";
+import type { FloorCard, FloorRow } from "@/lib/mill-floor";
+import { LANES, type Lane } from "@/lib/mill-lanes";
 
-// Repeated from lib/mill-floor.ts, which reads the database and cannot load in the browser.
-const LANES: Lane[] = ["intake", "drying", "milling", "packing", "dispatch"];
 /** A picture for each stage, always beside its word: known at a glance by someone who reads slowly. */
 const ICONS = { intake: Wheat, drying: Flame, milling: Cog, packing: Package, dispatch: Truck };
 const Pic = ({ lane, size = 18, live, fee }: { lane: Lane; size?: number; live?: boolean; fee?: boolean }) => {
@@ -239,7 +238,7 @@ function Panel({ card, tools, pos, go, said, slide, onClose: shut, onSaid, onDon
           <p className="mf-fact"><b>{stepName(s.key)}:</b> {s.fact} {s.at && <span>{s.at}</span>}</p>
         </div>
         {said && <Said key={said} text={said} />}
-        <div className="mf-job">
+        <div className={`mf-job l-${JOB_LANE[card.stage]}`}>
           {job.do === "open" ? <Link href={job.href} className="mf-go">{jobText}</Link>
             : <button type="button" className="mf-go" aria-expanded={form === "job"} onClick={() => setForm(form === "job" ? null : "job")}>{jobText}</button>}
           {form === "job" && job.do === "load" && <LoadForm job={job} dryers={tools.dryers} now={tools.now} onDone={onDone} />}

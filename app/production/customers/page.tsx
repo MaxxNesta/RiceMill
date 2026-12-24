@@ -13,7 +13,7 @@ export default async function CustomerPaddyPage({ searchParams }: { searchParams
   const [t, customers, m] = await Promise.all([getTranslations("mill"), customerPaddy(user.companyId, my), millMasters(user.companyId, my)]);
   const bag = (k: keyof typeof m.products) => m.products[k]?.bagKg ?? 0;
   return (
-    <MillPage>
+    <MillPage lane="dispatch">
       <header className="ml-top">
         <div>
           <h1>{t("cust.title")} <Hint text={t("cust.lead")} /></h1>

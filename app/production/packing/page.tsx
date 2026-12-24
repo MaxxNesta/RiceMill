@@ -17,7 +17,7 @@ export default async function Packing({ searchParams }: { searchParams: Promise<
     lastBagBySize(user.companyId),
   ]);
   return (
-    <MillPage>
+    <MillPage lane="packing">
       <Link href="/production/packing/history" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.packing")}</Link>
       <header className="ml-top">
         <div><h1>{t("pk.title")} <Hint text={t("pk.lead")} /></h1></div>

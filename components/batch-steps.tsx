@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useTranslations } from "next-intl";
 import { ArrowUpRight, Factory } from "lucide-react";
+import { STEP_LANE } from "@/lib/mill-lanes";
 
 export type BatchStep = {
   key: string;
@@ -29,7 +30,7 @@ export function BatchSteps({ steps }: { steps: BatchStep[] }) {
     <>
       <ol className="ml-track" aria-label={t("progress")}>
         {steps.map((st) => (
-          <li key={st.key} className={`${st.state === "next" ? "" : st.state}${st.key === sel ? " sel" : ""}`}>
+          <li key={st.key} className={`${st.state === "next" ? "" : st.state}${st.key === sel ? " sel" : ""} l-${STEP_LANE[st.key]}`}>
             <button type="button" onClick={() => setSel(st.key)} aria-pressed={st.key === sel}
               aria-current={st.state === "now" ? "step" : undefined}>
               <span className="ml-track-dot" aria-hidden="true" />{t(`track.${st.key}`)}

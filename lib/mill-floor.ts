@@ -5,6 +5,7 @@ import {
   type BatchFees, type DryingRecord, type MillingRecord, type OutputLine, type Packable,
 } from "./mill-batches";
 import { customerPaddy, millMasters, tollRule, type CustomerPaddy } from "./paddy";
+import { STEP_LANE, type Lane } from "./mill-lanes";
 import { BACK_KEYS, type BackKey, type TollRule } from "./toll-rules";
 
 /**
@@ -14,8 +15,6 @@ import { BACK_KEYS, type BackKey, type TollRule } from "./toll-rules";
  * kept for the board.
  */
 
-export const LANES = ["intake", "drying", "milling", "packing", "dispatch"] as const;
-export type Lane = (typeof LANES)[number];
 export type FloorStage = "waiting" | "inDryer" | "toPlan" | "toMill" | "inMill" | "toPack" | "toHandBack" | "toCollect";
 export type StepState = "done" | "skip" | "now" | "next";
 export type FloorStep = { key: string; lane: Lane; state: StepState; fact: string; at: string };
@@ -48,7 +47,6 @@ export type FloorCard = {
 const LANE: Record<FloorStage, Lane> = {
   waiting: "intake", inDryer: "drying", toPlan: "drying", toMill: "milling", inMill: "milling", toPack: "packing", toHandBack: "dispatch", toCollect: "dispatch",
 };
-const STEP_LANE: Record<string, Lane> = { weigh: "intake", drying: "drying", milling: "milling", packing: "packing", dispatch: "dispatch", handBack: "dispatch", fee: "dispatch" };
 const nf = (v: number) => Math.round(v).toLocaleString("en-US");
 const ORDER = ["head", "broken", "bran", "husk"];
 const byProduct = (l: OutputLine) => !l.product?.startsWith("head");

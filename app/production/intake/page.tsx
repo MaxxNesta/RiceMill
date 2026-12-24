@@ -17,7 +17,7 @@ export default async function Intake({ searchParams }: { searchParams: Promise<{
   ]);
   const channels = (await channelsAt(user.companyId, m.locationId)).filter((c) => c.accountId);
   return (
-    <MillPage>
+    <MillPage lane="intake">
       {forCustomer
         ? <Link href="/production/customers" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("cust.title")}</Link>
         : <Link href="/production/intake/history" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.intake")}</Link>}

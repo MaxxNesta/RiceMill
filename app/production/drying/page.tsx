@@ -15,7 +15,7 @@ export default async function Drying() {
     getTranslations("mill"), freeSources(sql, user.companyId, my), dryingOnFloor(user.companyId, my),
   ]);
   return (
-    <MillPage>
+    <MillPage lane="drying">
       <Link href="/production/drying/history" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.drying")}</Link>
       <header className="ml-top">
         <div><h1>{t("dr.title")} <Hint text={t("dr.lead")} /></h1></div>

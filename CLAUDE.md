@@ -82,9 +82,11 @@ selling. The owner's demo of the target: https://rice-mill-overview.kaunghtet278
   no animation (owner, 2026-12-18). Not built: polishing, QC, dispatch as stages;
   correcting a wrong lot, hand-back, closed batch or packing lot; landed
   cost on intake; machinery; meter or scale readings.
-- **Look (owner, 2026-12-18):** every mill screen but the factory view is the
-  plain ERP, black and white (production.css, last section); only the
-  factory view keeps the photo and glass.
+- **Look (owner, 2026-12-24):** the mill screens have the soft look
+  (production.css, last section): a green to cream ground, white rounded
+  cards, one pastel colour a stage, which the stage's main button has too.
+  It replaced plain black and white (2026-12-18). The rest of the ERP stays
+  black and white; only the factory view keeps the photo and glass.
 - **Menu (owner, 2026-12-18):** the retail add-ons (offers, members, gift
   cards, shift close) and HR & Payroll are hidden (`MILL_HIDES` in
   lib/nav-tree.ts); their pages still open by address.

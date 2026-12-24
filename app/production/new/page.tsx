@@ -15,7 +15,7 @@ export default async function PlanBatch() {
     getTranslations("mill"), freeSources(sql, user.companyId, my), dryingOnFloor(user.companyId, my), openMilling(user.companyId, my),
   ]);
   return (
-    <MillPage>
+    <MillPage lane="milling">
       <Link href="/production" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("batch.all")}</Link>
       <header className="ml-top">
         <div><h1>{t("plan.title")} <Hint text={t("plan.lead")} /></h1></div>

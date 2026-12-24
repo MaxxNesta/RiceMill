@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { Filter } from "@/components/data-table";
+import type { Lane } from "@/lib/mill-lanes";
 import { ArrowUpRight } from "lucide-react";
 
 /** A big thin figure: whole part bright, decimals and unit dimmed. */
@@ -39,8 +40,8 @@ export function Card({ id, title, hint, href, className = "", children }: { id?:
  * A mill screen other than the factory view: the plain ERP look (production.css,
  * end). The Production menu and the breadcrumbs carry the way between screens.
  */
-export function MillPage({ children }: { children: React.ReactNode }) {
-  return <div className="ml">{children}</div>;
+export function MillPage({ lane, children }: { /** The stage this page is the form of: its button takes the stage's colour. */ lane?: Lane; children: React.ReactNode }) {
+  return <div className={lane ? `ml l-${lane}` : "ml"}>{children}</div>;
 }
 
 /** A stage's history: its title and actions above one list card, as the ERP's record pages are. */

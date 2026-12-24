@@ -13,11 +13,16 @@ merged, keep only "For the people who use it".
   `CUS-` number as the main number all the way through.
 - Progress is a flat bar in clear, distinct states (done, running, waiting, not
   yet, skipped). No big numbered circles.
-- One colour a stage: intake blue, drying yellow, milling green, packing
-  purple, dispatch pink. A pulse only where a dryer or a line is running.
-  Finished steps of the bar keep their stage's colour, and the
-  stage boxes at the top have it as a light background (2026-12-24). Main buttons
-  stay black and cards white, so colour always means the stage.
+- One colour a stage: intake blue, drying amber, milling green, packing
+  purple, hand back and dispatch pink. A pulse only where a dryer or a line is
+  running.
+- The soft look (2026-12-24, after a design the owner sent, "Build it"): a
+  green to cream ground, white rounded cards, a thick progress bar (stripes:
+  not yet; dashed: skipped). A stage's main button has the stage's colour, in
+  the panel and on that stage's own page (`MillPage lane`), so colour always
+  means the stage. Text stays dark, never thin and grey. The colours are in the
+  last section of `app/production.css`; `lib/mill-lanes.ts` says which step
+  belongs to which stage.
 - The panel has one big next-step button, then Paddy, Money, History and the
   records on one page, no tabs. The aim is the simplicity of a small mill app.
 - Drying fee, milling fee and workers' fee are separate. They apply to
