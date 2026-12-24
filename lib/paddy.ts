@@ -21,7 +21,7 @@ export async function tollRule(co: string): Promise<TollRule> {
     basis: r.basis, rate: Number(r.rate), bagKg: Number(r.bag_kg), countBroken: r.count_broken,
     settles: r.settles, kindKeeps: r.kind_keeps, hybridKeeps: r.hybrid_keeps,
     prices: { broken: Number(r.broken_price), bran: Number(r.bran_price) },
-    dryingFee: Number(r.drying_fee), roundKs: r.round_ks,
+    dryingFee: Number(r.drying_fee), labourFee: Number(r.labour_fee), roundKs: r.round_ks,
   };
 }
 
@@ -34,6 +34,8 @@ export const MILL_CODES = {
   headA: "RC-001", headB: "RC-002", brokenA: "BP-001", brokenB: "BP-002", bran: "BP-003", husk: "BP-004", fee: "SV-001",
 } as const;
 export type MillProduct = keyof typeof MILL_CODES;
+/** The services a customer's fee is billed as beside the milling fee (rm0009). */
+export const FEE_CODES = { drying: "SV-DRY", labour: "SV-LABOUR" } as const;
 
 export type PaddyVariety = { id: string; code: string; name: string; kgPerTin: number; onHandKg: number; costPerKg: number };
 export type Party = { id: string; name: string };

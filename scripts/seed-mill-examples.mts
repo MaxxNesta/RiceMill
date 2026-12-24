@@ -85,6 +85,9 @@ await sql.begin(async (tx) => {
     ["PK", "005", "Rice bag 6 kg", "ဆန်အိတ် ၆ ကီလို", true, null, null, null],
     ["PK", "003", "Bag sewing thread", "အိတ်ချုပ်ကြိုး", true, null, null, null],
     ["SV", "001", "Milling fee", "ကြိတ်ခ", false, null, null, null],
+    // Coded by hand, as rm0009 adds them to a mill that has the milling fee.
+    ["SV", "SV-DRY", "Drying fee", "အခြောက်ခံခ", false, null, null, null],
+    ["SV", "SV-LABOUR", "Workers' fee", "အလုပ်သမားခ", false, null, null, null],
   ];
   // Empty bags are counted in pieces (rm0006); the thread is weighed.
   const emptyBag = (seg: string, serial: string) => seg === "PK" && serial !== "003";
@@ -95,7 +98,7 @@ await sql.begin(async (tx) => {
     const [it] = await tx`
       insert into item (company_id, item_group_id, serial, code_is_manual, name, name_my, base_uom_id,
                         is_stocked, identity, valuation_method)
-      values (${C}, ${gid[seg]}, ${serial}, false, ${name}, ${my}, ${emptyBag(seg, serial) ? uom.PC : uom.KG}, ${stocked}, 'NONE', 'FIFO')
+      values (${C}, ${gid[seg]}, ${serial}, ${serial.startsWith("SV-")}, ${name}, ${my}, ${emptyBag(seg, serial) ? uom.PC : uom.KG}, ${stocked}, 'NONE', 'FIFO')
       returning id`;
     if (pack) await tx`insert into item_uom (company_id, item_id, uom_id, factor) values (${C}, ${it.id}, ${uom[pack]}, ${factor})`;
     if (price && level) {

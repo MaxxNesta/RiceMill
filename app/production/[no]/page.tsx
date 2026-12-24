@@ -85,7 +85,7 @@ export default async function BatchPage({ params }: { params: Promise<{ no: stri
   ];
   return (
     <MillPage>
-      <Link href="/production" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.mill")}</Link>
+      <Link href="/production/records" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("rec.mill")}</Link>
       <header className="ml-top">
         <div><h1>{b.no} <span className={`fa-pill ${TONE[b.status]}`}>{t(`rec.st.${b.status}`)}</span></h1></div>
         <Link href="/production/new" className="ml-quiet-act"><Plus size={14} aria-hidden="true" /> {t("next.planNew")}</Link>

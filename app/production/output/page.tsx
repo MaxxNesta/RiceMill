@@ -17,7 +17,7 @@ export default async function Output({ searchParams }: { searchParams: Promise<{
   ]);
   const bag = (k: keyof typeof m.products) => m.products[k]?.bagKg ?? 0;
   return (
-    <MillPage>
+    <MillPage lane="milling">
       <Link href="/production" className="ml-back"><ArrowLeft size={14} aria-hidden="true" /> {t("batch.all")}</Link>
       <header className="ml-top">
         <div><h1>{t("out.title")} <Hint text={t("out.lead")} /></h1></div>

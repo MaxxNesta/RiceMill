@@ -347,7 +347,7 @@ body:has(.fx)::before {
 
 .ml {
   --seg-head: light-dark(rgba(28, 27, 22, 0.92), rgba(255, 255, 255, .92)); --seg-broken: light-dark(rgba(18, 138, 36, 0.75), rgba(181, 253, 206, .75)); --seg-bran: light-dark(rgba(28, 27, 22, 0.42), rgba(255, 255, 255, .42));
-  --seg-husk: light-dark(rgba(28, 27, 22, 0.22), rgba(255, 255, 255, .22)); --warn: light-dark(#A86F00, #F2B84B); --ok: var(--mill-green);
+  --seg-husk: light-dark(rgba(28, 27, 22, 0.22), rgba(255, 255, 255, .22)); --warn: light-dark(#8F5E00, #F2B84B); --ok: var(--mill-green);
   color: var(--t1); padding: 8px 4px 40px; font-family: var(--font-ui), var(--font-myanmar), system-ui, sans-serif;
 }
 .ml a { color: inherit; }
@@ -681,6 +681,8 @@ body:has(.fx)::before {
 :lang(my) .ml-hint-tip { line-height: 1.8; }
 @media (prefers-reduced-motion: reduce) { .ml-hint-tip { transition: none; } }
 .ml-glass .ml-hint-tip { top: auto; bottom: calc(100% + 8px); }
+/* On a phone or tablet the explanation sits along the bottom of the screen: beside its ? it ran off the edge and widened the page. */
+@media (max-width: 760px), (pointer: coarse) { .ml .ml-hint-tip { position: fixed; inset: auto 16px 16px; width: auto; max-width: none; transform: none; font-size: 15px; } }
 
 /* customer paddy: filter by step, find a name, list on the left, the chosen customer on the right */
 .ml-filters { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; }
@@ -1055,7 +1057,8 @@ body:has(.fx)::before {
 .ml .ml-rule-link { color: var(--t2); text-decoration: underline; text-underline-offset: 3px; }
 .ml .ml-rule-link:hover { color: var(--t1); }
 @media (max-width: 700px) { .ml-switch.ml-col label { grid-template-columns: 1fr; gap: 2px; } }
-.ml-fields .ml-choice .ml-switch b { white-space: nowrap; }
+.ml-fields .ml-choice .ml-switch b { overflow-wrap: anywhere; }
+@media (min-width: 821px) { .ml .ml-choice-sm:not(.ml-seg) .ml-switch:not(.ml-col) { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); } }
 
 /* ---- the two mill rules: a small switch under the title */
 .ml-subtabs { display: inline-flex; gap: 4px; padding: 4px; margin: 0 0 18px; border-radius: 14px; background: var(--well); box-shadow: var(--dent); }
@@ -1272,3 +1275,394 @@ body:has(.fx)::before {
   --seg-husk: color-mix(in srgb, var(--ink) 30%, transparent);
 }
 .ml .ml-leg.head b { color: var(--seg-head); }
+
+/* The mill floor (/production, components/mill-floor.tsx; owner, 2026-12-23): cards by stage
+   under the filters, the picked one's details in a panel over them. One colour a stage; it moves
+   only where a dryer or a line is running. The colours are in the last section. */
+.ml .mf { display: grid; gap: 16px; font-variant-numeric: tabular-nums; }
+.ml .mf button { font: inherit; color: inherit; cursor: pointer; }
+.ml .mf-pick { display: flex; justify-self: start; max-width: 100%; gap: 4px; padding: 4px; border-radius: 12px; background: var(--line-soft); }
+.ml .mf-pick button { min-height: 44px; padding: 0 16px; border: 0; border-radius: 9px; background: none; font-weight: 600; white-space: nowrap; }
+.ml .mf-pick button span { font-weight: 400; }
+.ml .mf-pick button[aria-pressed="true"] { background: var(--surface); box-shadow: inset 0 0 0 1px var(--line); }
+.ml .mf-lanes { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
+.ml .mf-lanes button { display: block; min-width: 0; min-height: 64px; padding: 10px 12px; text-align: left; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--surface); }
+.ml .mf-lanes button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--surface); }
+.ml .mf-lanes button > span { display: block; font-size: 14px; font-weight: 600; }
+.ml .mf-lanes .mf-lane-n { display: flex; align-items: center; justify-content: space-between; min-height: 32px; margin-bottom: 4px; }
+.ml .mf-word { display: inline-block; }
+.ml .mf-lanes b { display: block; font-size: 24px; line-height: 1.25; }
+.ml .mf-lanes small { font-size: 13px; }
+.ml .mf-dot { position: relative; flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--lc); }
+.ml .mf-pic { position: relative; display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--ink); }
+.ml .mf-pic svg { stroke-width: 1.75; }
+.ml .mf-lanes .mf-pic { color: var(--lx); }
+.ml .mf-lanes button[aria-pressed="true"] .mf-pic { color: inherit; }
+.ml .mf-card .mf-head > b { white-space: nowrap; }
+.ml .mf-pic.live::after { content: ""; position: absolute; top: -2px; right: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--lc); animation: mf-glow 1.6s ease-in-out infinite; }
+.ml .mf-dot.live::after { content: ""; position: absolute; inset: 0; border-radius: 50%; background: inherit; animation: mf-ring 1.6s ease-out infinite; }
+@keyframes mf-ring { from { transform: scale(1); opacity: .7; } to { transform: scale(2.6); opacity: 0; } }
+@keyframes mf-glow { 50% { opacity: .45; } }
+.ml .mf-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.ml .mf-card { display: grid; gap: 12px; align-content: start; min-width: 0; padding: 14px 16px; text-align: left; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.ml .mf-card:hover { border-color: var(--ink); }
+.ml .mf-card[aria-pressed="true"] { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.ml .mf-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.ml .mf-whose { flex: none; padding: 3px 9px; font-size: 13px; font-weight: 600; border: 1px solid var(--ink); border-radius: 6px; background: var(--surface); color: var(--ink); white-space: nowrap; }
+.ml .mf-whose.cus { background: var(--ink); color: var(--surface); }
+.ml .mf-amount { font-size: 14px; }
+.ml .mf-amount b { font-size: 26px; line-height: 1.2; letter-spacing: -.02em; }
+.ml .mf-who { display: block; color: var(--muted); }
+.ml .mf-road { display: grid; gap: 8px; }
+.ml .mf-status { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.ml .mf-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 11px; border-radius: 99px; font-size: 14px; background: var(--lt); color: var(--lx); }
+.ml .mf-bar { display: flex; gap: 3px; }
+.ml .mf-bar i { flex: 1; height: 10px; }
+.ml :is(.mf-bar i, .mf-steps i) { box-sizing: border-box; border-radius: 3px; background: color-mix(in srgb, var(--ink) 14%, var(--surface)); }
+/* A finished step keeps the colour of its stage (owner, 2026-12-24); the running one has a dark edge as well, so it is told apart without the pulse. */
+.ml :is(.mf-bar, .mf-steps) i.done { background: var(--lc); }
+.ml :is(.mf-bar, .mf-steps) i.now { background: var(--surface); border: 2px solid var(--lc); }
+.ml :is(.mf-bar, .mf-steps) i.now.run { background: var(--lc); border-color: var(--ink); animation: mf-glow 1.6s ease-in-out infinite; }
+.ml :is(.mf-bar, .mf-steps) i.skip { background: repeating-linear-gradient(135deg, var(--muted) 0 3px, var(--surface) 3px 6px); }
+.ml .mf-next { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 10px; border-radius: 10px; background: var(--line-soft); font-size: 15px; }
+.ml .mf-next b { flex: 1; min-width: 0; line-height: 1.4; }
+.ml .mf-empty { padding: 40px 16px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: var(--r-lg); }
+
+.ml .mf-panel { display: block; position: fixed; z-index: 60; top: 12px; right: 12px; bottom: 12px; width: 430px; max-width: calc(100vw - 24px); overflow-y: auto; overscroll-behavior: contain; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 18px 50px rgb(0 0 0 / .24); }
+.ml .mf-panel:focus { outline: none; }
+.ml .mf-panel-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 8px 8px 8px 18px; background: var(--surface); border-bottom: 1px solid var(--line-soft); }
+.ml .mf-panel-top > span { flex: 1; font-size: 13px; color: var(--muted); }
+.ml .mf-panel-top button { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 10px; background: none; }
+.ml .mf-panel-top button:hover { background: var(--line-soft); }
+.ml .mf-panel-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; padding: 16px 18px 24px; }
+.ml .mf-panel h2 { margin: 0; font-size: 22px; letter-spacing: -.01em; color: var(--ink); }
+.ml .mf-panel section { display: block; }
+.ml .mf-panel h3 { margin: 0 0 4px; font-size: 14px; font-weight: 600; color: var(--muted); }
+.ml .mf-fold { border-top: 1px solid var(--line); }
+.ml .mf-fold > summary b { flex: 1; text-align: right; font-size: 14px; }
+.ml .mf-fold > .mf-note { padding-bottom: 12px; }
+.ml :is(.mf-fold, .ml-extra) > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; font-size: 15px; font-weight: 600; cursor: pointer; list-style: none; }
+.ml :is(.mf-fold, .ml-extra) > summary::-webkit-details-marker { display: none; }
+.ml :is(.mf-fold, .ml-extra) > summary::after { content: ""; flex: none; width: 9px; height: 9px; margin: 0 4px 4px 0; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.ml :is(.mf-fold, .ml-extra)[open] > summary::after { margin: 4px 4px 0 0; transform: rotate(225deg); }
+.ml .mf-panel .mf-amount b { font-size: 22px; }
+.ml .mf-panel .mf-amount { white-space: nowrap; }
+.ml .mf-steps { list-style: none; display: flex; gap: 4px; margin: 12px 0 0; padding: 0; }
+.ml .mf-steps li { flex: 1; min-width: 0; }
+.ml .mf-steps button { display: grid; align-content: start; gap: 3px; width: 100%; min-height: 58px; padding: 0; border: 0; background: none; text-align: left; font-size: 13px; }
+.ml .mf-steps i { height: 12px; margin-bottom: 4px; }
+.ml .mf-steps b { overflow-wrap: anywhere; }
+.ml .mf-steps button[aria-pressed="true"] b { text-decoration: underline; text-underline-offset: 4px; }
+.ml .mf-steps span { color: var(--muted); }
+.ml .mf-steps span[class] { color: var(--lx); font-weight: 700; }
+.ml .mf-steps li:not(:has(i.now, i.done)) .mf-pic { opacity: .45; }
+.ml .mf .mf-go .mf-pic { color: inherit; }
+/* What was just saved, and what comes next. */
+.ml .mf-said { display: flex; align-items: flex-start; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 10px; background: light-dark(#EEF7F0, #17281C); font-size: 15px; font-weight: 600; }
+.ml .mf-said svg { flex: none; margin-top: 3px; color: light-dark(#17602A, #8FD9A4); }
+.ml .mf-fact { margin: 8px 0 0; font-size: 14px; }
+.ml .mf-fact span { color: var(--muted); }
+.ml .mf-job { display: grid; gap: 8px; }
+.ml .mf .mf-go > span:nth-child(2) { flex: 1; text-align: left; line-height: 1.4; }
+.ml .mf .mf-go { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 6px 16px 6px 12px; border: 0; border-radius: 12px; background: var(--ink); color: var(--surface); font-size: 17px; font-weight: 600; text-decoration: none; }
+/* Open, the job is a heading over its form, so the form's own button is the only solid one. */
+.ml .mf .mf-go[aria-expanded="true"] { background: none; color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+.ml .mf .mf-go[aria-expanded="true"] > svg { transform: rotate(90deg); }
+.ml .mf-job .ml-floor-form { display: grid; gap: 12px; margin: 0; padding: 14px; border-radius: 12px; background: var(--line-soft); }
+.ml .mf-job .ml-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 10px; align-items: start; }
+.ml .mf-job :is(.ml-qty, .ml-field.wide) { grid-column: 1 / -1; }
+.ml .mf-job :is(.ml-field input, .ml-field select) { width: 100%; box-sizing: border-box; min-height: 44px; }
+.ml .mf-job .ml-floor-form p { margin: 0; font-size: 14px; }
+.ml .mf-job .ml-field { min-width: 0; font-size: 14px; }
+.ml .mf-job :is(.ml-field input, .ml-field select) { font-size: 17px; min-height: 48px; }
+.ml .mf-job .ml-btn { width: 100%; min-height: 54px; justify-content: center; text-align: center; font-size: 17px; font-weight: 700; }
+.ml .mf-job .ml-form-foot { display: grid; gap: 6px; }
+.ml .mf-job .ml-handback { display: grid; gap: 12px; margin: 0; padding: 14px; border: 0; border-radius: 12px; background: var(--line-soft); }
+.ml .mf-job .ml-handback .ml-sec { display: none; }
+.ml .mf-job .ml-btn.ghost { min-height: 48px; font-size: 16px; font-weight: 600; background: var(--surface); border: 1px solid var(--line); color: var(--ink); }
+/* A choice of a few, all in sight. */
+.ml .mf-choice { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; }
+.ml .mf-choice button { min-height: 48px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 15px; font-weight: 600; }
+.ml .mf-choice button[aria-pressed="true"] { border-color: var(--ink); background: var(--ink); color: var(--surface); }
+.ml .mf-choice button { text-align: center; }
+.ml .mf-choice.one { grid-template-columns: 1fr; }
+.ml .mf-choice.one button { text-align: left; }
+.ml .mf-count { display: grid; grid-template-columns: 56px minmax(0, 1fr) 56px; gap: 8px; }
+.ml .mf-count button { display: grid; place-items: center; min-height: 54px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.ml .mf-count button:disabled { opacity: .35; cursor: not-allowed; }
+.ml .mf-job .mf-count input { min-height: 54px; text-align: center; font-size: 24px; font-weight: 700; }
+.ml .mf-side-acts { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; }
+.ml .mf-side-acts .ml-quiet-act { min-height: 44px; }
+.ml .mf-side-acts:empty { display: none; }
+.ml .mf-rows { margin: 0; }
+.ml .mf-rows > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.ml .mf-rows dd { margin: 0; font-weight: 600; text-align: right; }
+.ml .mf-rows .strong { border-top: 1.5px solid var(--ink); }
+.ml .mf-rows .strong dt { font-weight: 600; }
+.ml .mf-note { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.ml .mf-history { list-style: none; margin: 0; padding: 0; }
+.ml .mf-history li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 8px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.ml .mf-history time { font-size: 13px; color: var(--muted); }
+.ml .mf-history li > span { grid-column: 1 / -1; font-size: 13px; }
+.ml .mf-more > div { display: flex; flex-wrap: wrap; gap: 8px; padding-bottom: 12px; }
+.ml .mf-more :is(a, button) { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-weight: 500; text-decoration: none; }
+.ml .mf-more :is(a, button):hover { border-color: var(--ink); }
+@media (max-width: 1000px) { .ml .mf-lanes { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) {
+  html.mf-open { overflow: hidden; }
+  .ml .mf-pick { justify-self: stretch; }
+  .ml .mf-pick button { flex: 1 1 auto; padding: 0 6px; font-size: 13px; }
+  .ml .mf-cards { grid-template-columns: minmax(0, 1fr); }
+  .ml .mf-panel { inset: var(--navbar-h) 0 0; width: auto; max-width: none; border: 0; border-radius: 0; box-shadow: none; }
+}
+@media (prefers-reduced-motion: reduce) { .ml :is(.mf-dot, .mf-pic).live::after, .ml .mf i.now.run { animation: none; } }
+/* Counts of bags and kg: on a phone the product names its own line, over its two boxes. */
+.ml .ml-count-grid .ml-input-unit input { padding-right: 52px; }
+.ml .ml-count-grid .ml-input-unit i { right: 12px; font-size: 14px; }
+.ml .mf-job .ml-count-grid thead { display: none; }
+.ml .mf-job .ml-count-grid :is(tbody, tr) { display: block; height: auto; }
+.ml .mf-job .ml-count-grid tr { display: grid; height: auto; grid-template-columns: 1fr 1fr; gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.ml .mf-job .ml-count-grid tbody th { grid-column: 1; padding: 0; font-size: 16px; font-weight: 600; }
+.ml .mf-job .ml-count-grid .ml-count-kg { grid-column: 2; grid-row: 1; align-self: start; text-align: right; font-weight: 700; }
+.ml .mf-job .ml-count-grid td { display: block; padding: 0; }
+.ml .mf-job .ml-count-grid input { min-height: 48px; font-size: 17px; }
+.ml .mf-job .ml-count-grid th small.ml-bagkg { font-size: 14px; }
+@media (max-width: 820px) {
+  .ml .ml-count-grid thead { display: none; }
+  .ml .ml-count-grid :is(tbody, tr) { display: block; height: auto; }
+  .ml .ml-count-grid tr { display: grid; height: auto; grid-template-columns: 1fr 1fr; gap: 4px 8px; padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+  .ml .ml-count-grid tbody th { grid-column: 1; padding: 0; font-size: 16px; font-weight: 600; }
+  .ml .ml-count-grid .ml-count-kg { grid-column: 2; grid-row: 1; align-self: start; text-align: right; font-weight: 700; }
+  .ml .ml-count-grid td { display: block; padding: 0; }
+  .ml .ml-count-grid input { min-height: 48px; font-size: 17px; }
+  .ml .ml-count-grid th small.ml-bagkg { font-size: 14px; }
+  .ml .ml-switch.ml-col label { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 12px; padding: 16px; }
+  .ml .ml-switch.ml-col label > span { grid-column: 2; }
+  .ml .ml-settle .ml-switch { display: grid; grid-template-columns: 1fr; }
+  .ml .ml-choice-sm:not(.ml-seg) .ml-switch:not(.ml-col) { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); }
+  .ml .ml-form .ml-form-foot { display: grid; }
+  .ml .ml-form .ml-btn { width: 100%; min-height: 54px; justify-content: center; text-align: center; font-weight: 700; }
+}
+.ml .ml-hint button:is(:hover, :focus-visible) { color: var(--surface); }
+/* Room to breathe (owner, 2026-12-23, "I feel tight"): space sets the parts of a card and the panel apart. */
+.ml .mf { gap: 28px; }
+.ml .mf-lanes { gap: 14px; }
+.ml .mf-lanes button { padding: 18px; border-radius: var(--r-lg); }
+.ml .mf-lanes .mf-lane-n { margin-bottom: 10px; }
+.ml .mf-cards { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 22px; }
+.ml .mf-card { gap: 22px; padding: 22px; }
+.ml .mf-card .mf-who { margin-top: 6px; }
+.ml .mf-road { gap: 14px; }
+.ml .mf-next { min-height: 56px; padding: 10px 14px; gap: 12px; }
+.ml .mf-panel { width: 480px; }
+.ml .mf-panel-top { padding: 10px 14px 10px 26px; }
+.ml .mf-panel-body { gap: 32px; padding: 26px 26px 40px; }
+.ml .mf-panel-body > div > .mf-head + .mf-head { margin-top: 12px; }
+.ml .mf-steps { gap: 8px; margin-top: 20px; }
+.ml .mf-steps button { gap: 6px; }
+.ml .mf-steps i { margin-bottom: 8px; }
+.ml .mf-fact { margin-top: 18px; }
+.ml .mf-job { gap: 16px; }
+.ml .mf .mf-go { min-height: 64px; padding: 10px 20px; }
+.ml .mf-job :is(.ml-floor-form, .ml-handback) { gap: 22px; padding: 22px; }
+.ml .mf-job .ml-fields { gap: 22px 14px; }
+.ml .mf-choice, .ml .mf-count { gap: 12px; }
+.ml .mf-choice button { min-height: 54px; padding: 10px 14px; }
+.ml .mf-panel h3 { margin-bottom: 10px; }
+.ml .mf-rows > div, .ml .mf-history li { padding: 14px 0; }
+.ml .mf-fold > summary { min-height: 60px; }
+.ml .mf-said { padding: 18px 20px; }
+.ml .ml-form.mcard { gap: 32px; }
+.ml .ml-form.mcard .ml-fields { gap: 24px 18px; }
+.ml .ml-form.mcard .ml-choice .ml-switch { gap: 12px; }
+@media (max-width: 760px) {
+  .ml .mf-lanes { gap: 10px; }
+  .ml .mf-lanes button { padding: 14px; }
+  /* The kg of a stage are on its cards; here they only push the first card off the screen. */
+  .ml .mf-lanes small { display: none; }
+  .ml .mf-lanes .mf-lane-n { margin-bottom: 4px; }
+  .ml .mf-cards { grid-template-columns: minmax(0, 1fr); gap: 20px; }
+  .ml .mf-panel { width: auto; }
+  .ml .mf-panel-top { padding: 8px 10px 8px 20px; }
+  .ml .mf-panel-body { padding: 24px 20px 48px; }
+  .ml .mf-steps { gap: 6px; }
+  .ml .mf-job :is(.ml-floor-form, .ml-handback) { padding: 20px 16px; }
+}
+/* On every floor form: the folded questions, and what is still missing, beside the button that waits for it. */
+.ml .ml-extra { border: solid var(--line); border-width: 1px 0; }
+.ml .ml-field small { font-size: 13px; }
+.ml .ml-extra > summary { font-size: 14px; font-weight: 500; }
+.ml .ml-extra > .ml-fields { padding-bottom: 14px; }
+.ml .ml-miss svg { flex: none; margin-top: 3px; }
+.ml .ml-miss { display: flex; gap: 8px; margin: 0; padding: 10px 14px; border-radius: 10px; font-size: 14px; font-weight: 600; background: light-dark(#FFF1BF, #3D3210); color: light-dark(#6B4E00, #F7D667); }
+.ml input::placeholder { color: var(--muted); opacity: .6; }
+/* Burmese on the floor: a step larger, with room for the marks above and below the letters. */
+:lang(my) .ml .mf { line-height: 1.7; --muted: var(--ink); }
+:lang(my) .ml .mf :is(.mf-pick button, .mf-lanes button > span, .mf-who, .mf-whose, .mf-status, .mf-pill, .mf-fact, .mf-note, .mf-rows, .mf-history, .mf-history li > span, .mf-history time, .mf-panel h3, .mf-panel-top > span, .mf-lanes small) { font-size: 15px; }
+:lang(my) .ml .mf :is(.mf-amount, .mf-steps button) { font-size: 14.5px; }
+:lang(my) .ml .mf :is(.mf-next, .mf-said, .mf-choice button, .mf-fold > summary) { font-size: 17px; }
+:lang(my) .ml .mf :is(.mf-go, .ml-floor-form .ml-btn) { font-size: 19px; }
+:lang(my) .ml .mf .mf-job :is(.ml-field, .ml-floor-form p, .ml-field small, .ml-err, .ml-quiet-act) { font-size: 16px; }
+:lang(my) .ml :is(.ml-form .ml-field, .ml-form legend, .ml-switch span, .ml-field small, .ml-extra > summary, .ml-miss, .ml-count-grid th, .ml-quiet, .ml-err, .ml-sum-lines dt, .ml-sum-notes small, .ml-sum-lines small) { font-size: 15.5px; line-height: 1.7; }
+:lang(my) .ml .ml-form :is(.ml-btn, .ml-switch b) { font-size: 17px; line-height: 1.6; }
+/* Printing with a card open prints that card. */
+@media print {
+  html.mf-open body * { visibility: hidden; }
+  html.mf-open .mf-panel, html.mf-open .mf-panel * { visibility: visible; }
+  html.mf-open .mf-panel { position: absolute; inset: 0; width: auto; max-width: none; overflow: visible; border: 0; box-shadow: none; }
+  html.mf-open :is(.mf-panel-top, .mf-job, .mf-more, .mf-note) { display: none; }
+}
+/* Motion (owner, 2026-12-23). Each one answers a question: was my tap taken, is it saving, was it saved, where did the paddy go.
+   One curve, under a third of a second, nothing waits for it, and none of it for people who turn motion down. */
+@media (prefers-reduced-motion: no-preference) {
+  .ml { --mo: cubic-bezier(.23, 1, .32, 1); }
+  /* A tap is taken at once. */
+  .ml :is(.ml-btn, .mf button, .mf-go) { transition: scale .2s var(--mo), background-color .16s var(--mo), border-color .16s var(--mo), color .16s var(--mo), box-shadow .16s var(--mo); }
+  .ml :is(.ml-btn, .mf button, .mf-go):active:not(:disabled) { scale: .97; transition-duration: .09s; }
+  .ml .mf .mf-card:active { scale: .985; }
+  .ml .mf-steps button:active:not(:disabled) { scale: 1; }
+  .ml .mf-card .mf-next > svg:last-child { transition: translate .2s var(--mo); }
+  .ml .mf-go > svg:last-child, .ml :is(.mf-fold, .ml-extra) > summary::after { transition: transform .2s var(--mo); }
+  /* Saving. */
+  .ml .ml-btn[aria-busy="true"]::before { content: ""; flex: none; width: 18px; height: 18px; margin-right: 10px; border: 2.5px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: mf-spin .7s linear infinite; }
+  /* Saved: the tick is drawn, the step just finished fills, and the card is ringed once on the board. */
+  .ml .mf-said { animation: mf-rise .24s var(--mo) backwards; }
+  .ml .mf-said svg path { stroke-dasharray: 24; animation: mf-draw .32s .12s var(--mo) backwards; }
+  .ml .mf-panel.moved .mf-steps li:has(+ li i.now) i.done { transform-origin: left; animation: mf-fill .45s .1s var(--mo) backwards; }
+  .ml .mf-card.moved { animation: mf-found 1.4s ease-out; }
+  /* Not saved. */
+  .ml .ml-form-foot .ml-err { animation: mf-nudge .3s ease-in-out; }
+  .ml .ml-miss { animation: mf-rise .2s var(--mo) backwards; }
+  /* What opens comes from where it was opened. */
+  .ml .mf-panel.slide { animation: mf-in .28s var(--mo); }
+  .ml .mf-panel:not(.slide) .mf-panel-body { animation: mf-fade .2s var(--mo); }
+  .ml .mf-job > :is(form, .ml-handback) { animation: mf-drop .22s var(--mo); }
+  .ml :is(.mf-fold, .ml-extra)[open] > :not(summary) { animation: mf-drop .2s var(--mo); }
+  .ml .mf-lanes b { animation: mf-rise .2s var(--mo); }
+  .ml .mf-cards { animation: mf-rise .22s var(--mo); }
+}
+/* Turned down, nothing moves; what was saved still fades in. */
+@media (prefers-reduced-motion: reduce) { .ml .mf-said { animation: mf-fade .2s linear; } }
+@media (prefers-reduced-motion: no-preference) and (hover: hover) {
+  .ml .mf-card:hover .mf-next > svg:last-child { translate: 4px 0; }
+}
+@keyframes mf-in { from { transform: translateX(40px); opacity: 0; } }
+@keyframes mf-rise { from { transform: translateY(8px); opacity: 0; } }
+@keyframes mf-drop { from { transform: translateY(-8px); opacity: 0; } }
+@keyframes mf-fade { from { opacity: 0; } }
+@keyframes mf-draw { from { stroke-dashoffset: 24; } }
+@keyframes mf-fill { from { transform: scaleX(0); } }
+@keyframes mf-spin { to { rotate: 360deg; } }
+@keyframes mf-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+@keyframes mf-found { 0%, 60% { box-shadow: 0 0 0 4px #2E9E4F; } }
+/* Tablet (owner, 2026-12-24). Up to 820 px the app's own bar is over the page, so the panel starts below it, or its close button is hidden. */
+@media (min-width: 761px) and (max-width: 820px) { .ml .mf-panel { top: calc(var(--navbar-h) + 12px); } }
+/* A row of boxes stands on one line: the amount, with its kg / tins switch, has a row of its own. */
+.ml .ml-fields { align-items: start; }
+.ml .ml-field { align-content: start; min-width: 0; }
+.ml .ml-fields > .ml-qty { grid-column: 1 / -1; width: 100%; max-width: 420px; }
+.ml .ml-field > :is(input, select) { width: 100%; min-width: 0; box-sizing: border-box; }
+/* Fingers, whatever the width of the screen. */
+@media (pointer: coarse) {
+  .ml :is(.ml-btn, .mf-pick button, .ml-chips button, .ml-unit-pick button, .ml-field input, .ml-field select, .ml-count-grid input) { min-height: 44px; }
+  .ml .ml-unit-pick button { min-width: 52px; }
+  .ml .ml-btn { display: inline-flex; align-items: center; justify-content: center; }
+  .ml .ml-hint button { position: relative; width: 28px; height: 28px; min-height: 0; }
+  .ml .ml-hint button::after { content: ""; position: absolute; inset: -8px; }
+}
+/* The full-width shell is drawn at 85%, so 44 px under a finger is 52 here. */
+@media (pointer: coarse) and (min-width: 1100px) {
+  .ml :is(.ml-btn, .mf-pick button, .ml-chips button, .ml-unit-pick button, .ml-field input, .ml-field select, .ml-count-grid input, .ml-quiet-act, .ml-x) { min-height: 52px; }
+  .ml .mf-panel-top button { width: 52px; height: 52px; }
+}
+/* A customer's paddy ends with the rice given back and the fee collected (owner, 2026-12-24): the fee shows while it is unpaid. */
+.ml .mf-due { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; font-size: 15px; font-weight: 600; }
+.ml .mf-due svg { flex: none; }
+.ml .mf-due > .ml-btn { flex: 1 1 100%; text-decoration: none; }
+/* Names and search (owner, 2026-12-24): a customer's name leads their card, and one box finds it. */
+.ml .mf-card .mf-head > .mf-name { font-size: 19px; line-height: 1.5; white-space: normal; overflow-wrap: anywhere; }
+.ml .mf-card .mf-head:has(> .mf-name) { align-items: flex-start; }
+.ml .mf-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 14px; }
+.ml .mf-find { position: relative; flex: 0 1 380px; min-width: 260px; }
+.ml .mf-find > svg { position: absolute; left: 16px; top: 50%; translate: 0 -50%; pointer-events: none; }
+.ml .mf-find input { width: 100%; height: 52px; margin: 0; padding: 0 56px 0 48px; font-size: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); }
+.ml .mf-find input::-webkit-search-cancel-button { display: none; }
+.ml .mf-find button { position: absolute; right: 0; top: 0; display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 12px; background: none; }
+.ml .mf-empty > p { margin: 0; }
+.ml .mf-empty > .ml-btn { margin-top: 18px; text-decoration: none; }
+@media (max-width: 760px) { .ml .mf-find { flex: 1 1 100%; } }
+/* An input does not take the page's typeface by itself; Arial sets Burmese letter by letter. */
+.ml input { font-family: inherit; }
+
+/* ------------------------------------------------------------------------
+   Soft look (owner, 2026-12-24, after a design they sent): a green to cream
+   ground, white rounded parts without lines, pastel stages, a thick bar. A
+   colour always means the stage, so a stage's main button has it too; text
+   stays dark, never grey and thin. The factory view keeps its own look. */
+.ml:is(.l-intake), .ml .l-intake { --lc: #7A9BEA; --on-lc: #1D1D1F; --lt: light-dark(#E1E9FC, #1F2C4B); --lx: light-dark(#28488F, #B4C8FA); }
+.ml:is(.l-drying), .ml .l-drying { --lc: #EDBE6E; --on-lc: #1D1D1F; --lt: light-dark(#FBEBCB, #40300F); --lx: light-dark(#6E4A08, #F5D596); }
+.ml:is(.l-milling), .ml .l-milling { --lc: #8FD79A; --on-lc: #1D1D1F; --lt: light-dark(#DDF3DF, #1B3A22); --lx: light-dark(#1D6330, #A9E5B3); }
+.ml:is(.l-packing), .ml .l-packing { --lc: #B08AF3; --on-lc: #1D1D1F; --lt: light-dark(#ECE0FD, #33234F); --lx: light-dark(#5A25A8, #D3BDFA); }
+.ml:is(.l-dispatch), .ml .l-dispatch { --lc: #EE8FA9; --on-lc: #1D1D1F; --lt: light-dark(#FCE1E8, #47202C); --lx: light-dark(#96244A, #F7B6C8); }
+.main.main:has(.ml) { background: linear-gradient(135deg, light-dark(#E3ECE2, #141A16), light-dark(#EEEEE2, #171814) 50%, light-dark(#F5ECD6, #1D1911)) fixed; }
+.ml { --soft: light-dark(#F0F1EB, #2A2B27); --field-r: 14px; }
+.ml :is(.card, .mcard, .ml-one, .pk, .mf-card, .mf-lanes button) { border: 0; border-radius: 24px; background: light-dark(#FFF, #20211E); }
+.ml :is(.pk-tiles, .pk-panel) { border: 0; border-radius: 24px; background: none; }
+.ml .ml-one > .mcard { border-radius: 0; background: none; }
+.ml .ml-btn { padding-inline: 1.3rem; border-radius: 99px; }
+.ml .ml-btn.ghost { background: light-dark(#FFFFFF90, #FFFFFF0D); }
+.ml :is(.ml-choice, .ml-pick) label { border-radius: 16px; }
+.ml :is(.ml-subtabs, .ml-unit-pick, .mf-pick) { border-radius: 99px; background: light-dark(#FFFFFFA0, #FFFFFF12); }
+.ml :is(.ml-subtabs a, .ml-unit-pick button, .mf-pick button) { border-radius: 99px; }
+.ml .ml-unit-pick { background: var(--soft); }
+.ml .ml-posts { border-radius: 20px; background: light-dark(#FFFFFF90, #FFFFFF0D); }
+/* The stage's own button. */
+.ml :is(.mf-go, [type="submit"].ml-btn), .ml [type="submit"].ml-btn:disabled { background: var(--lc, var(--brand)); border-color: transparent; color: var(--on-lc, var(--brand-fg)) !important; }
+.ml [type="submit"].ml-btn:hover:not(:disabled) { background: color-mix(in srgb, var(--lc, var(--brand)) 88%, #000); }
+/* The board. */
+.ml .mf-card { box-shadow: 0 1px 2px rgb(90 85 48 / .08); }
+.ml .mf-card:hover { box-shadow: 0 0 0 1.5px var(--ink); }
+.ml .mf-card[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--ink); }
+.ml .mf-pick button[aria-pressed="true"] { box-shadow: 0 1px 3px rgb(0 0 0 / .14); }
+.ml .mf-find input { border: 0; border-radius: 99px; background: light-dark(#FFF, #20211E); }
+.ml .mf-find button { border-radius: 99px; }
+.ml .mf-lanes button[aria-pressed="true"] { background: var(--ink); }
+.ml .mf-lanes button:not([aria-pressed="true"]):hover { box-shadow: 0 0 0 1.5px var(--ink); }
+.ml .mf-lanes .mf-pic, .ml .mf-lanes button[aria-pressed="true"] .mf-pic { width: 44px; height: 44px; border-radius: 50%; background: var(--lt); color: var(--lx); }
+.ml .mf-whose { border-radius: 99px; padding-inline: 12px; }
+.ml .mf-card .mf-amount b { font-size: 32px; font-weight: 600; }
+.ml .mf-bar { gap: 5px; }
+.ml .mf-bar i { height: 26px; border-radius: 8px; }
+.ml .mf-steps i { height: 30px; border-radius: 9px; }
+.ml :is(.mf-bar, .mf-steps) i.now { border-width: 3px; background: light-dark(#FFF, #20211E); }
+.ml :is(.mf-bar, .mf-steps) i.now.run { background: var(--lc); }
+.ml :is(.mf-bar, .mf-steps) i.next { background: repeating-linear-gradient(135deg, light-dark(#C9CED6, #55574F) 0 1.5px, light-dark(#F4F5F2, #2A2B27) 1.5px 6px); }
+.ml :is(.mf-bar, .mf-steps) i.skip { background: none; border: 2px dashed light-dark(#85877F, #8F9188); }
+.ml .mf-next { padding-inline: 20px; border-radius: 99px; background: var(--soft); }
+.ml .mf-empty { border-radius: 24px; }
+/* The panel. */
+.ml .mf-panel { border: 0; border-radius: 24px; background: linear-gradient(135deg, light-dark(#E8EFE6, #1A211C), light-dark(#F5EEDC, #231F16)); }
+.ml .mf-panel-top { background: light-dark(#EAF0E7F2, #1B211CF2); border-color: transparent; }
+.ml .mf .mf-go { border-radius: 99px; padding-inline: 20px; }
+.ml .mf .mf-go[aria-expanded="true"] { background: none; color: var(--ink) !important; }
+.ml .mf-panel-body > section, .ml .mf-folds, .ml .mf-job :is(.ml-floor-form, .ml-handback) { padding: 20px; border-radius: 24px; background: light-dark(#FFFFFFD9, #FFFFFF0D); }
+.ml .mf-folds { padding-block: 4px; }
+.ml .mf-folds > .mf-fold:first-child { border-top: 0; }
+.ml .mf-said { border-radius: 20px; }
+.ml .mf-job .ml-btn.ghost { border-color: transparent; background: light-dark(#FFF, #2A2B27); }
+.ml .ml-floor-form .ml-btn.ghost, .ml .mf-job .ml-handback .ml-btn.ghost { background: var(--soft); }
+.ml :is(.mf-choice button, .mf-count button) { border-radius: 16px; }
+/* Records: the same colours, small. */
+.ml .ml-stg-bar { gap: 3px; }
+.ml .ml-stg-bar i { box-sizing: border-box; width: 18px; height: 10px; border-radius: 4px; }
+.ml .ml-stg-bar i.done { background: var(--lc); }
+.ml .ml-stg-bar i.skip { background: none; border: 1.5px dashed light-dark(#85877F, #8F9188); }
+.ml .ml-stg-bar i.now { background: none; box-shadow: inset 0 0 0 2px var(--lx); }
+.ml .ml-track li.done .ml-track-dot { background: var(--lc); }
+@media (max-width: 760px) {
+  .ml .mf-panel { border-radius: 0; }
+  .ml .mf-lanes button { border-radius: 20px; }
+  .ml .mf-lanes .mf-pic, .ml .mf-lanes button[aria-pressed="true"] .mf-pic { width: 40px; height: 40px; }
+}
+/* Three figures side by side on a tablet leave no room beside the words. */
+@media (min-width: 761px) and (max-width: 1000px) { .ml .ml-stat .ml-gauge { position: static; } }

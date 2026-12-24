@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { useTranslations } from "next-intl";
+import type { Filter } from "@/components/data-table";
+import type { Lane } from "@/lib/mill-lanes";
 import { ArrowUpRight } from "lucide-react";
 
 /** A big thin figure: whole part bright, decimals and unit dimmed. */
@@ -38,8 +40,8 @@ export function Card({ id, title, hint, href, className = "", children }: { id?:
  * A mill screen other than the factory view: the plain ERP look (production.css,
  * end). The Production menu and the breadcrumbs carry the way between screens.
  */
-export function MillPage({ children }: { children: React.ReactNode }) {
-  return <div className="ml">{children}</div>;
+export function MillPage({ lane, children }: { /** The stage this page is the form of: its button takes the stage's colour. */ lane?: Lane; children: React.ReactNode }) {
+  return <div className={lane ? `ml l-${lane}` : "ml"}>{children}</div>;
 }
 
 /** A stage's history: its title and actions above one list card, as the ERP's record pages are. */
@@ -136,3 +138,20 @@ export function YieldStrip({ parts, input, big }: { parts: Record<Part, number>;
     </figure>
   );
 }
+
+/** Whose paddy, for a records list: the mill's own, all customers', or one customer. A row's facet is "own" or the customer's id. */
+export function whoseFilter(t: (k: string) => string, rows: { customerId: string | null; customer: string }[]): Filter {
+  const names = new Map(rows.flatMap((r) => (r.customerId ? [[r.customerId, r.customer] as const] : [])));
+  return { key: "whose", allLabel: t("rec.allWhose"), label: t("rec.whose"), options: [
+    ...(rows.some((r) => !r.customerId) ? [{ value: "own", label: t("ownPaddy") }] : []),
+    // "cus" keeps "all customers" apart from the one customer when there is only one.
+    ...(names.size ? [{ value: [...names.keys(), "cus"].join(","), label: t("rec.cusPaddy") }] : []),
+    ...[...names].sort((a, b) => a[1].localeCompare(b[1])).map(([value, label]) => ({ value, label })),
+  ] };
+}
+
+/** The paddy types a records list holds. */
+export const varietyFilter = (t: (k: string) => string, rows: { variety: string }[]): Filter => ({
+  key: "variety", allLabel: t("rec.allVarieties"), label: t("rec.variety"),
+  options: [...new Set(rows.map((r) => r.variety).filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v })),
+});

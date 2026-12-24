@@ -1,9 +1,9 @@
 import Link from "next/link";
 import { getLocale, getTranslations } from "next-intl/server";
 import { requireUser } from "@/lib/auth";
-import { intakeHistory, lastDays } from "@/lib/mill-batches";
+import { intakeHistory, lastDays, dateSort } from "@/lib/mill-batches";
 import { namedDays } from "@/lib/factory";
-import { MillRecords, Gauge, Meter } from "@/components/production-bits";
+import { MillRecords, Gauge, Meter, whoseFilter, varietyFilter } from "@/components/production-bits";
 import { DataTable, type DataRow } from "@/components/data-table";
 import { KpiBoard } from "@/components/kpi-board";
 import { DayBars } from "@/components/day-bars";
@@ -68,8 +68,8 @@ export default async function IntakeHistory({ searchParams }: { searchParams: Pr
     return {
       key: r.key,
       searchText: `${r.no} ${r.party} ${r.variety} ${r.dryNos.join(" ")} ${r.milNos.join(" ")}`.toLowerCase(),
-      facet: { whose: r.own ? "own" : "cus" },
-      sort: { date: r.date, no: r.no, kg: r.kg },
+      facet: { whose: r.own ? "own" : r.partyId ?? "cus", variety: r.variety },
+      sort: { date: dateSort(r.date), no: r.no, kg: r.kg },
       csv: { date: r.date, no: r.no, whose: kind, party: r.party, variety: r.variety, kg: r.kg, tins: nf(r.tins, 2),
              amount: r.amount ?? "", milled: r.milledTins ?? "", next: next.map((x) => x.no).join(" ") },
       node: (
@@ -84,7 +84,7 @@ export default async function IntakeHistory({ searchParams }: { searchParams: Pr
           <td className="r">{nf(r.tins, 2)}</td>
           <td className="r">{r.amount != null ? nf(r.amount) : "—"}</td>
           <td className="nowrap">{r.milledTins != null ? <><Meter n={r.milledTins} of={r.tins} label={milled} />{milled}</> : "—"}</td>
-          <td>{r.own ? <Link href={q("/production", r.variety)} className="ml-sub">{t("rx.pooled")}</Link>
+          <td>{r.own ? <Link href={q("/production/records", r.variety)} className="ml-sub">{t("rx.pooled")}</Link>
             : next.length ? <span className="ml-links">{next.map((x) => <Link key={x.no} href={x.href} className="fa-jlink">{x.no}</Link>)}</span> : "—"}</td>
         </tr>
       ),
@@ -98,10 +98,9 @@ export default async function IntakeHistory({ searchParams }: { searchParams: Pr
       {rows.length === 0 ? (
         <div className="fa-empty"><strong>{t("rec.none")}</strong><span>{t("rec.intakeEmpty")}</span></div>
       ) : (
-        <DataTable rows={data} storageKey="mill-intake" csvFilename="paddy-intake.csv" searchPlaceholder={t("rec.search")}
+        <DataTable rows={data} storageKey="mill-intake" dateKey="date" csvFilename="paddy-intake.csv" searchPlaceholder={t("rec.search")}
           defaultSort={{ key: "date", dir: "desc" }} initialQuery={query}
-          filters={[{ key: "whose", allLabel: t("rec.allWhose"), label: t("rec.whose"),
-            options: [{ value: "own", label: t("ownPaddy") }, { value: "cus", label: t("rec.cusPaddy") }] }]}
+          filters={[whoseFilter(t, rows.map((r) => ({ customerId: r.own ? null : r.partyId, customer: r.party }))), varietyFilter(t, rows)]}
           columns={[
             { key: "date", label: t("rec.date"), sortable: true }, { key: "no", label: t("rec.no"), sortable: true },
             { key: "whose", label: t("rec.whose") }, { key: "party", label: t("rec.party") }, { key: "variety", label: t("rec.variety") },

@@ -323,9 +323,8 @@ a { color: inherit; text-decoration: none; }
     position: fixed; top: var(--navbar-h); bottom: 0; left: 0; z-index: 60;
     width: min(290px, 86vw); height: calc(var(--full-dh) - var(--navbar-h));
     transform: translateX(-100%);
-    box-shadow: 0 0 40px rgb(0 0 0 / 0.35);
   }
-  body[data-nav-open="true"] .shell .sidebar { transform: translateX(0); }
+  body[data-nav-open="true"] .shell .sidebar { transform: translateX(0); box-shadow: 0 0 40px rgb(0 0 0 / 0.35); }
 
   /* The bar above already names the company and the currency, and it is on
      screen whether the drawer is open or not. Repeating it as the drawer's
@@ -15448,11 +15447,15 @@ a.od-tile-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.06); }
   position: static; display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 400px) minmax(0, 1fr);
   align-items: center; gap: 12px; width: auto; margin: 0 0 var(--s3); padding: 0;
 }
+@media (min-width: 821px) and (max-width: 1200px) {
+  .main.main:not(:has(.pos3-page)) > .topbar.topbar.topbar { grid-template-columns: minmax(0, 1fr) minmax(160px, 260px) auto; }
+}
 .main:not(:has(.pos3-page)) .page-head.hero h1 { padding-right: 0; }
 .topbar-end { display: flex; justify-content: flex-end; align-items: center; gap: var(--s2); min-width: 0; }
+.topbar-end > * { flex: none; }
 .topcrumb { min-width: 0; }
 .topcrumb ol { display: flex; align-items: center; gap: 2px; list-style: none; margin: 0; padding: 0; min-width: 0; overflow: hidden; white-space: nowrap; }
-.topcrumb li { display: inline-flex; align-items: center; gap: 2px; min-width: 0; font-size: var(--t-sm); color: color-mix(in srgb, var(--ink) 58%, transparent); }
+.topcrumb li { display: inline-flex; align-items: center; gap: 2px; min-width: 0; font-size: var(--t-sm); color: color-mix(in srgb, var(--ink) 70%, transparent); }
 .topcrumb li:last-child { color: var(--ink); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
 .topcrumb li:last-child > span { overflow: hidden; text-overflow: ellipsis; }
 .topcrumb a { color: inherit; text-decoration: none; padding: 2px 4px; border-radius: 6px; }
@@ -15461,11 +15464,11 @@ a.od-tile-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.06); }
 .topcrumb-sep { flex: none; opacity: .55; }
 
 .jump-btn { display: flex; align-items: center; gap: 8px; width: 100%; height: 40px; padding: 0 6px 0 12px; border: 1px solid var(--line);
-  border-radius: 10px; background: var(--surface); color: color-mix(in srgb, var(--ink) 52%, transparent); font: inherit; font-size: var(--t-sm);
+  border-radius: 10px; background: var(--surface); color: color-mix(in srgb, var(--ink) 68%, transparent); font: inherit; font-size: var(--t-sm);
   cursor: text; min-height: 0; justify-content: flex-start; text-align: left; }
 .jump-btn:hover { border-color: color-mix(in srgb, var(--ink) 30%, transparent); }
 .jump-ph { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.jump-btn kbd, .jump kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--line-soft); color: color-mix(in srgb, var(--ink) 60%, transparent); white-space: nowrap; }
+.jump-btn kbd, .jump kbd { font: inherit; font-size: 11px; padding: 1px 6px; border-radius: 6px; background: var(--line-soft); color: color-mix(in srgb, var(--ink) 72%, transparent); white-space: nowrap; }
 .jump-scrim { position: fixed; inset: 0; z-index: 90; background: rgb(20 20 24 / 0.28); display: flex; justify-content: center; align-items: flex-start; padding: 12vh 16px 16px; }
 .jump { width: min(640px, 100%); max-height: 76vh; display: flex; flex-direction: column; background: var(--surface); border-radius: 16px;
   box-shadow: 0 24px 60px rgb(0 0 0 / 0.22); border: 1px solid var(--line-soft); overflow: hidden; }
@@ -15488,7 +15491,7 @@ a.od-tile-link:hover { box-shadow: 0 4px 14px rgba(0,0,0,.06); }
 
 /* The sidebar's second level: quiet headings between groups of pages, not a third fold. */
 .sidebar .navitems > .navgrouphead { display: block; font-size: var(--t-2xs); font-weight: 600; letter-spacing: .01em;
-  color: color-mix(in srgb, var(--rail-ink, var(--ink)) 48%, transparent); padding: 0.7rem 0.75rem 0.2rem 2.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  color: color-mix(in srgb, var(--rail-ink, var(--ink)) 68%, transparent); padding: 0.7rem 0.75rem 0.2rem 2.15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 body[data-nav-collapsed="true"] .sidebar .navgrouphead { display: none; }
 
 @media (max-width: 760px) {
@@ -16302,7 +16305,7 @@ table.fq-table > tbody > tr.fq-pick { cursor: pointer; } table.fq-table > tbody 
   body:not([data-pos="true"]) .navbar-toggle:hover { background: var(--line-soft); }
   body:not([data-pos="true"]) .navbar-sub { color: var(--muted); }
 
-  .main.main:not(:has(.pos3-page)) > .topbar.topbar.topbar { grid-template-columns: minmax(0, 1fr); margin-bottom: var(--s2); }
+  .main.main:not(:has(.pos3-page)) > .topbar.topbar.topbar { grid-template-columns: minmax(0, 1fr) auto; margin-bottom: var(--s2); }
   .main:not(:has(.pos3-page)) > .topbar .topcrumb { grid-column: 1; }
   .main:not(:has(.pos3-page)) > .topbar .topbar-end { display: contents; }
   .main:not(:has(.pos3-page)) > .topbar .langpick { display: none; }
